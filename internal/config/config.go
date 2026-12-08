@@ -49,6 +49,9 @@ type Config struct {
 
 	// 文件名配置
 	FileNameMaxLength int `json:"filename_max_length"` // 文件名最大字符数
+
+	// ADB 辅助配置（用户通过原生文件对话框选择的本机厂商工具路径）
+	AdbVendorToolPath string `json:"adb_vendor_tool_path,omitempty"`
 }
 
 // DefaultConfig 默认配置

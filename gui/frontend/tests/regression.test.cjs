@@ -11,9 +11,9 @@ function loadApp() {
     const elements = new Map();
     function element(id) {
         if (!elements.has(id)) elements.set(id, {
-            value: '', checked: false, disabled: false, textContent: '', innerHTML: '', style: {},
+            value: '', checked: false, disabled: false, hidden: false, textContent: '', innerHTML: '', style: {},
             classList: { add() {}, remove() {}, toggle() {}, contains() { return false; } },
-            appendChild() {}, append() {}, replaceChildren() {}, addEventListener() {}, setAttribute() {}
+            appendChild() {}, append() {}, replaceChildren() {}, addEventListener() {}, setAttribute() {}, focus() {}
         });
         return elements.get(id);
     }
@@ -21,11 +21,67 @@ function loadApp() {
     const window = { go: { main: { App: {} } }, runtime: { EventsOn(name, handler) { events.set(name, handler); } } };
     const context = vm.createContext({
         window, console, setTimeout, clearTimeout, localStorage: { getItem() { return null; } },
-        document: { getElementById: element, querySelectorAll() { return []; }, addEventListener() {}, createElement: () => element(Symbol()) }
+        document: {
+            body: { classList: { add() {}, remove() {} } },
+            getElementById: element,
+            querySelectorAll() { return []; },
+            addEventListener() {},
+            createElement: () => element(Symbol()),
+            createTextNode: text => ({ textContent: String(text) })
+        }
     });
     scripts.forEach(script => new vm.Script(script).runInContext(context));
     return { context, element, events, window, run: script => vm.runInContext(script, context) };
 }
+
+test('complete report snapshots selected startup records and multiple performance batches', async () => {
+    const app = loadApp();
+    const calls = [];
+    let finish;
+    app.window.go.main.App.GenerateCompletePerformanceReport = request => {
+        calls.push(JSON.parse(JSON.stringify(request)));
+        return new Promise(resolve => { finish = resolve; });
+    };
+    app.element('perfCompleteTitle').value = 'AI问答性能测试报告';
+    app.element('perfCompleteThreshold').value = '5000';
+    app.run(`perfRecords = [{resultDir:'/start-a'},{resultDir:'/start-b'},{resultDir:'/excluded',selected:false}];
+        perfRememberCompleteSource({resultDir:'/run-a',protocol:{package:'com.example.app',devices:['a','b'],createdAt:'time-a'}});
+        perfRememberCompleteSource({resultDir:'/run-b',protocol:{package:'com.example.app',devices:['c'],createdAt:'time-b'}});
+        perfRememberCompleteSource({resultDir:'/run-a',protocol:{package:'com.example.app',devices:['a','b'],createdAt:'time-a'}});`);
+    assert.equal(app.run('perfCompleteSources.length'), 2);
+    const exporting = app.run('perfGenerateCompleteReport()');
+    await app.run('perfGenerateCompleteReport()');
+    assert.equal(calls.length, 1);
+    assert.deepEqual(calls[0], {title:'AI问答性能测试报告', startupThresholdMs:5000, startupResultDirs:['/start-a','/start-b'], performanceResultDirs:['/run-a','/run-b']});
+    assert.equal(app.element('perfCompleteGenerateBtn').disabled, true);
+    app.run('perfRecords = []; perfCompleteSources[0].selected = false;');
+    finish({success:true,resultDir:'/report',reportFile:'/report/完整报告.md'});
+    await exporting;
+    assert.equal(app.run('perfCompleteBusy'), false);
+    assert.equal(app.element('perfCompleteOpenBtn').disabled, false);
+    assert.match(app.element('perfCompleteStatus').textContent, /完整报告.md/);
+    assert.deepEqual(calls[0].startupResultDirs, ['/start-a','/start-b']);
+});
+
+test('complete report blocks active sampling and restores controls after errors', async () => {
+    const app = loadApp();
+    let calls = 0;
+    app.window.go.main.App.GenerateCompletePerformanceReport = async () => { calls++; throw Error('missing evidence'); };
+    app.run('perfRecords = [{resultDir:"/start"}]; perfTimerRunning = true; perfSyncCompleteReportState();');
+    assert.equal(app.element('perfCompleteGenerateBtn').disabled, true);
+    await app.run('perfGenerateCompleteReport()');
+    assert.equal(calls, 0);
+    app.run('perfTimerRunning = false;');
+    app.element('perfCompleteThreshold').value = '-1';
+    await app.run('perfGenerateCompleteReport()');
+    assert.equal(calls, 0);
+    app.element('perfCompleteThreshold').value = '5000';
+    await app.run('perfGenerateCompleteReport()');
+    assert.equal(calls, 1);
+    assert.equal(app.run('perfCompleteBusy'), false);
+    assert.equal(app.element('perfCompleteGenerateBtn').disabled, false);
+    assert.match(app.element('perfCompleteStatus').textContent, /missing evidence/);
+});
 
 test('manual metrics exclude automatic and failed captures', () => {
     const app = loadApp();
@@ -139,7 +195,48 @@ test('APK install errors restore controls', async () => {
     await app.run('devInstallApks()');
     assert.equal(app.run('devInstallBusy'), false);
     assert.equal(app.element('devInstallBtn').disabled, false);
+    assert.equal(app.element('devCancelInstallBtn').disabled, true);
+    assert.equal(app.element('devCancelInstallBtn').style.display, 'none');
     assert.equal(app.element('devInstallStatus').textContent, '安装完成：0/1 成功');
+});
+
+test('APK install updates repeating progress lines in place and supports cancellation', async () => {
+    const app = loadApp();
+    const calls = [];
+    let cancelCalls = 0;
+    let resolveFirst;
+    app.window.go.main.App.InstallApk = async (serial, apk) => {
+        calls.push([serial, apk]);
+        return new Promise(resolve => { resolveFirst = resolve; });
+    };
+    app.window.go.main.App.CancelInstallApk = async () => {
+        cancelCalls++;
+        resolveFirst({success: false, canceled: true, message: '安装已取消（流式传输阶段中止）'});
+        return {success: true, message: '已发送取消请求'};
+    };
+    app.run(`globalDevices = ['device-a']; devSelectedApks = ['one.apk','two.apk']; initEventListeners();`);
+    const lines = [];
+    app.element('devOutput').appendChild = line => lines.push(line);
+    const installing = app.run('devInstallApks()');
+    assert.equal(app.element('devCancelInstallBtn').disabled, false);
+    assert.equal(app.element('devCancelInstallBtn').style.display, '');
+    const beforeTicks = lines.length;
+    app.events.get('apk-install-progress')({serial:'device-a', apkFile:'one.apk', message:'正在直接流式传输：25.0%（20.0 / 80.0 MiB，2.00 MiB/s，已耗时 10s）'});
+    app.events.get('apk-install-progress')({serial:'device-a', apkFile:'one.apk', message:'正在直接流式传输：50.0%（40.0 / 80.0 MiB，2.00 MiB/s，已耗时 20s）'});
+    app.events.get('apk-install-progress')({serial:'device-a', apkFile:'one.apk', message:'正在直接流式传输：75.0%（60.0 / 80.0 MiB，2.00 MiB/s，已耗时 30s）'});
+    assert.equal(lines.length, beforeTicks + 1);
+    assert.match(lines[lines.length - 1].textContent, /75\.0%/);
+    app.events.get('apk-install-progress')({serial:'device-a', apkFile:'one.apk', message:'正在提交设备安装：已耗时 5s，等待 Package Manager 返回结果'});
+    app.events.get('apk-install-progress')({serial:'device-a', apkFile:'one.apk', message:'正在提交设备安装：已耗时 10s，等待 Package Manager 返回结果'});
+    assert.equal(lines.length, beforeTicks + 2);
+    assert.match(lines[lines.length - 1].textContent, /已耗时 10s/);
+    await app.run('devCancelInstall()');
+    await installing;
+    assert.equal(cancelCalls, 1);
+    assert.deepEqual(calls, [['device-a', 'one.apk']]);
+    assert.equal(app.run('devInstallBusy'), false);
+    assert.equal(app.element('devCancelInstallBtn').style.display, 'none');
+    assert.match(app.element('devInstallStatus').textContent, /安装已取消/);
 });
 
 test('screenshot locks duplicate clicks and displays its saved path without changing recording status', async () => {
@@ -217,4 +314,146 @@ test('clipboard failure is distinct from screenshot failure and keeps the saved 
     assert.match(app.element('devScreenshotStatus').textContent, /output\/screenshot\.png/);
     assert.doesNotMatch(app.element('devScreenshotStatus').textContent, /截图失败/);
     assert.equal(app.element('devScreenshotBtn').disabled, false);
+});
+
+test('update download shows cached resume progress, locks check during download, and pauses cleanly', async () => {
+    const app = loadApp();
+    app.element('updateBadge').removeAttribute = () => {};
+    app.element('updateDownloadProgressTrack').removeAttribute = () => {};
+    app.element('updateHistoryPanel').hidden = true;
+    app.element('updateManifestUrl').value = 'https://example.com/latest.json';
+
+    let resolveDownload;
+    let cancelCalls = 0;
+    app.window.go.main.App.CheckUpdate = async () => ({
+        success: true,
+        currentVersion: '2026.1105.1122',
+        latestVersion: '2026.1123.1727',
+        hasUpdate: true,
+        message: '发现新版本 2026.1123.1727',
+        url: 'https://example.com/pkg.zip',
+        sha256: 'abc123',
+        resumableBytes: 50 * 1024 * 1024,
+        resumableTotal: 100 * 1024 * 1024
+    });
+    app.window.go.main.App.DownloadUpdate = () => new Promise(resolve => { resolveDownload = resolve; });
+    app.window.go.main.App.CancelUpdateDownload = async () => {
+        cancelCalls++;
+        resolveDownload({
+            success: false,
+            canceled: true,
+            resumable: true,
+            downloaded: 60 * 1024 * 1024,
+            total: 100 * 1024 * 1024,
+            dir: '/tmp/updates',
+            message: '下载已暂停（已保留 60.0 MB / 100.0 MB，下次点击将自动断点续传）'
+        });
+        return { success: true, message: '正在暂停' };
+    };
+
+    await app.run('checkUpdate()');
+    assert.equal(app.element('downloadUpdateBtn').textContent, '继续下载更新包');
+    assert.match(app.element('updateStatus').textContent, /断点续传/);
+
+    const downloading = app.run('downloadUpdate()');
+    assert.equal(app.element('checkUpdateBtn').disabled, true);
+    assert.equal(app.element('cancelUpdateDownloadBtn').style.display, '');
+    assert.equal(app.element('cancelUpdateDownloadBtn').disabled, false);
+
+    // Clicking checkUpdate while downloading must be ignored.
+    let extraCheck = false;
+    app.window.go.main.App.CheckUpdate = async () => { extraCheck = true; return { success: true }; };
+    await app.run('checkUpdate()');
+    assert.equal(extraCheck, false);
+
+    await app.run('cancelUpdateDownload()');
+    await downloading;
+    assert.equal(cancelCalls, 1);
+    assert.equal(app.element('checkUpdateBtn').disabled, false);
+    assert.equal(app.element('cancelUpdateDownloadBtn').style.display, 'none');
+    assert.equal(app.element('downloadUpdateBtn').textContent, '继续下载更新包');
+    assert.equal(app.element('updateDownloadProgressValue').textContent, '已暂停');
+    assert.equal(app.element('openUpdateDirBtn').disabled, false);
+});
+
+test('ADB helper dialog loads vendors, launches vendor tool, waits and cancels cleanly', async () => {
+    const app = loadApp();
+    app.run('initEventListeners()');
+    const calls = { waits: [], cancels: [], launches: 0, refreshed: 0 };
+    let finishWait;
+    app.element('devAdbIp').value = '192.168.1.200:5555';
+    app.element('adbHelperWaitPort').value = '5555';
+    app.element('adbHelperWaitTimeout').value = '60';
+    app.window.go.main.App.GetConnectedDevices = async () => { calls.refreshed++; return ['192.168.1.200:5555']; };
+    app.window.go.main.App.GetAdbHelperVendors = async () => ([
+        { id: 'zte', name: '中兴音箱', tag: '需群内授权码', summary: '中兴指引', steps: ['步骤1'], defaultPort: 5555 },
+        { id: 'chaoge', name: '朝歌音箱', tag: '需厂商 PC 工具', summary: '朝歌指引', steps: ['步骤A'], supportsExternalTool: true, defaultPort: 5555 }
+    ]);
+    app.window.go.main.App.GetAdbVendorToolInfo = async () => ({
+        path: 'D:\\Test\\SHCMCC_PC_tools.exe', name: 'SHCMCC_PC_tools.exe', exists: true, supported: true
+    });
+    app.window.go.main.App.LaunchAdbVendorTool = async () => { calls.launches++; return { success: true, message: '已启动厂商工具：SHCMCC_PC_tools.exe' }; };
+    app.window.go.main.App.WaitAndConnectAdb = (requestID, address, timeout) => {
+        calls.waits.push({ requestID, address, timeout });
+        return new Promise(resolve => { finishWait = resolve; });
+    };
+    app.window.go.main.App.CancelAdbHelperOperation = async requestID => {
+        calls.cancels.push(requestID);
+        finishWait({ success: false, canceled: true, address: '192.168.1.200:5555', message: '已停止等待设备开启 ADB' });
+        return true;
+    };
+
+    await app.run('devAdbHelperOpen()');
+    assert.equal(app.element('adbHelperWaitIp').value, '192.168.1.200');
+    assert.equal(app.element('adbHelperVendorName').textContent, '中兴音箱');
+    assert.equal(app.element('adbHelperToolBox').hidden, true);
+
+    app.run("devAdbHelperSelectVendor('chaoge')");
+    assert.equal(app.element('adbHelperVendorName').textContent, '朝歌音箱');
+    assert.equal(app.element('adbHelperToolBox').hidden, false);
+    assert.equal(app.element('adbHelperLaunchToolBtn').disabled, false);
+
+    await app.run('devAdbHelperLaunchTool()');
+    assert.equal(calls.launches, 1);
+    assert.match(app.element('adbHelperToolStatus').textContent, /SHCMCC_PC_tools\.exe/);
+    // Launch with IP filled automatically starts waiting in one click
+    assert.equal(calls.waits.length, 1);
+    assert.equal(calls.waits[0].address, '192.168.1.200:5555');
+    assert.equal(app.element('adbHelperWaitBtn').textContent, '停止等待');
+
+    // Stale event must be ignored; active event updates progress
+    app.events.get('adb-helper-progress')({ requestID: 'stale', progress: { elapsedSec: 50, timeoutSec: 60, message: 'stale' } });
+    assert.notEqual(app.element('adbHelperWaitStatus').textContent, 'stale');
+    app.events.get('adb-helper-progress')({ requestID: calls.waits[0].requestID, progress: { elapsedSec: 12, timeoutSec: 60, phase: 'waiting-port', message: '已等待 12s' } });
+    assert.equal(app.element('adbHelperWaitStatus').textContent, '已等待 12s');
+    assert.equal(app.element('adbHelperWaitProgress').value, 12);
+
+    // Closing dialog cancels active wait task
+    await app.run('devAdbHelperClose()');
+    await Promise.resolve();
+    assert.deepEqual(calls.cancels, [calls.waits[0].requestID]);
+    assert.equal(app.run('devAdbHelper.mode'), '');
+});
+
+test('ADB helper discovers mDNS pair endpoints and clears pairing code after pairing', async () => {
+    const app = loadApp();
+    let refreshed = 0;
+    app.window.go.main.App.GetConnectedDevices = async () => { refreshed++; return ['192.168.1.50:41235']; };
+    app.window.go.main.App.DiscoverWirelessPairEndpoints = async () => ([
+        { ip: '192.168.1.50', name: 'adb-speaker', pairAddress: '192.168.1.50:37123', connectAddress: '192.168.1.50:41235' }
+    ]);
+    app.window.go.main.App.PairWirelessAdb = async (reqId, pairAddr, code, connAddr) => ({
+        success: true, paired: true, connected: true, pairAddress: pairAddr, connectAddress: connAddr,
+        message: '配对并连接成功：' + connAddr
+    });
+
+    await app.run('devAdbHelperDiscoverPair()');
+    assert.equal(app.element('adbHelperPairAddr').value, '192.168.1.50:37123');
+    assert.equal(app.element('adbHelperPairConnectAddr').value, '192.168.1.50:41235');
+
+    app.element('adbHelperPairCode').value = '654321';
+    await app.run('devAdbHelperPair()');
+    assert.equal(app.element('adbHelperPairCode').value, '');
+    assert.equal(app.element('devAdbIp').value, '192.168.1.50:41235');
+    assert.equal(refreshed, 1);
 });

@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"voice-qa/internal/adb"
 	"voice-qa/internal/androidmanifest"
 	"voice-qa/internal/config"
 	"voice-qa/internal/perfetto"
@@ -699,5 +700,50 @@ func TestParseHeartbeatPopupLog(t *testing.T) {
 	}
 	if nextCheck != "2026-07-03 17:58:42" {
 		t.Fatalf("nextCheck = %q, want %q", nextCheck, "2026-07-03 17:58:42")
+	}
+}
+
+func TestCancelInstallApkTriggersActiveCancel(t *testing.T) {
+	app := NewApp()
+	if res := app.CancelInstallApk(); res.Success {
+		t.Fatalf("expected idle CancelInstallApk to fail, got %+v", res)
+	}
+	canceled := false
+	app.installMu.Lock()
+	app.installCancel = func() { canceled = true }
+	app.installMu.Unlock()
+
+	res := app.CancelInstallApk()
+	if !res.Success || !canceled {
+		t.Fatalf("CancelInstallApk() = %+v, canceled = %v", res, canceled)
+	}
+}
+
+func TestFormatManualRecordingSavedMessage(t *testing.T) {
+	staticMsg := formatManualRecordingSavedMessage("output/recordings/a.mp4", 15700, 2100, adb.VideoRecordingStats{
+		RawFrames:     2,
+		FinalFrames:   471,
+		FinalDuration: 15700 * time.Millisecond,
+		Normalized:    true,
+	})
+	if !strings.Contains(staticMsg, "原始静屏仅 2 帧") || !strings.Contains(staticMsg, "15.7 秒/30fps") {
+		t.Fatalf("unexpected static message: %q", staticMsg)
+	}
+
+	dynamicMsg := formatManualRecordingSavedMessage("output/recordings/b.mp4", 18800, 2400, adb.VideoRecordingStats{
+		RawFrames:     236,
+		FinalFrames:   564,
+		FinalDuration: 18800 * time.Millisecond,
+		Normalized:    true,
+	})
+	if !strings.Contains(dynamicMsg, "18.8 秒/30fps") {
+		t.Fatalf("unexpected dynamic message: %q", dynamicMsg)
+	}
+
+	fallbackMsg := formatManualRecordingSavedMessage("output/recordings/c.mp4", 10700, 1500, adb.VideoRecordingStats{
+		NormalizeWarning: "未找到 ffmpeg",
+	})
+	if !strings.Contains(fallbackMsg, "已保留原始录屏：未找到 ffmpeg") {
+		t.Fatalf("unexpected fallback message: %q", fallbackMsg)
 	}
 }

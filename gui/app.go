@@ -3,7 +3,6 @@ package main
 import (
 	"bufio"
 	"context"
-	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -83,15 +82,24 @@ type App struct {
 	cmdMu                 sync.Mutex // 保护 generateCmd 和 playCmd 的互斥锁
 	updateMu              sync.Mutex
 	downloadedUpdatePath  string
+	updateDownloadCancel  context.CancelFunc
+	updateDownloadSeq     uint64
 	overallPerfMu         sync.Mutex
 	overallPerfCancel     context.CancelFunc
 	manifestScanMu        sync.Mutex
 	manifestScanCache     map[string]packageManifestScan
-	lanMu                 sync.Mutex
-	lanRequestID          string
-	lanCanceledRequestID  string
-	lanCancel             context.CancelFunc
-	lanCandidates         map[string]bool
+	lanMu                      sync.Mutex
+	lanRequestID               string
+	lanCanceledRequestID       string
+	lanCancel                  context.CancelFunc
+	lanCandidates              map[string]bool
+	adbHelperMu                sync.Mutex
+	adbHelperRequestID         string
+	adbHelperCanceledRequestID string
+	adbHelperCancel            context.CancelFunc
+	installMu                  sync.Mutex
+	installCancel              context.CancelFunc
+	installSeq                 uint64
 }
 
 // NewApp 创建新的 App 实例
@@ -117,6 +125,7 @@ func (a *App) startup(ctx context.Context) {
 // shutdown 在应用关闭时清理后台任务和播放资源
 func (a *App) shutdown(ctx context.Context) {
 	a.cancelLANOperation("")
+	a.cancelAdbHelperOperation("")
 	a.cmdMu.Lock()
 	genCancel := generateCancel
 	playCancel := playCancel
@@ -139,6 +148,14 @@ func (a *App) shutdown(ctx context.Context) {
 	overallPerfCancel := a.overallPerfCancel
 	a.overallPerfCancel = nil
 	a.overallPerfMu.Unlock()
+	a.installMu.Lock()
+	installCancel := a.installCancel
+	a.installCancel = nil
+	a.installMu.Unlock()
+	a.updateMu.Lock()
+	updateCancel := a.updateDownloadCancel
+	a.updateDownloadCancel = nil
+	a.updateMu.Unlock()
 
 	if genCancel != nil {
 		genCancel()
@@ -148,6 +165,12 @@ func (a *App) shutdown(ctx context.Context) {
 	}
 	if screenshotCancel != nil {
 		screenshotCancel()
+	}
+	if installCancel != nil {
+		installCancel()
+	}
+	if updateCancel != nil {
+		updateCancel()
 	}
 	if perfSession != nil {
 		_, _ = perfSession.StopAndPull()
@@ -208,15 +231,15 @@ func (a *App) SaveConfig(cfg *config.Config) error {
 		return err
 	}
 
-	// 保存到文件
-	configPath := config.FindConfigFile()
-	if configPath == "" {
-		if exePath, err := os.Executable(); err == nil {
-			configPath = filepath.Join(filepath.Dir(exePath), "config.json")
-		} else {
-			configPath = "config.json"
-		}
+	// AdbVendorToolPath 仅通过原生文件选择对话框修改，保存普通配置时保留原值，防止误清或前端注入
+	a.configMu.RLock()
+	if a.cfg != nil {
+		nextCfg.AdbVendorToolPath = a.cfg.AdbVendorToolPath
 	}
+	a.configMu.RUnlock()
+
+	// 保存到文件
+	configPath := resolveConfigSavePath()
 
 	if err := nextCfg.Save(configPath); err != nil {
 		return err
@@ -227,6 +250,16 @@ func (a *App) SaveConfig(cfg *config.Config) error {
 	a.initTTSEngine()
 	a.configMu.Unlock()
 	return nil
+}
+
+func resolveConfigSavePath() string {
+	if configPath := config.FindConfigFile(); configPath != "" {
+		return configPath
+	}
+	if exePath, err := os.Executable(); err == nil {
+		return filepath.Join(filepath.Dir(exePath), "config.json")
+	}
+	return "config.json"
 }
 
 func prepareConfigForSave(cfg *config.Config) (*config.Config, error) {
@@ -715,15 +748,22 @@ type UpdateCheckResult struct {
 	SHA256         string               `json:"sha256"`
 	UpdateJSONURL  string               `json:"updateJsonUrl"`
 	History        []UpdateHistoryEntry `json:"history"`
+	ResumableBytes int64                `json:"resumableBytes,omitempty"`
+	ResumableTotal int64                `json:"resumableTotal,omitempty"`
 }
 
 type UpdateDownloadResult struct {
-	Success  bool   `json:"success"`
-	Message  string `json:"message"`
-	FilePath string `json:"filePath"`
-	Dir      string `json:"dir"`
-	Size     int64  `json:"size"`
-	SHA256   string `json:"sha256"`
+	Success    bool   `json:"success"`
+	Canceled   bool   `json:"canceled,omitempty"`
+	Resumable  bool   `json:"resumable,omitempty"`
+	Resumed    bool   `json:"resumed,omitempty"`
+	Message    string `json:"message"`
+	FilePath   string `json:"filePath"`
+	Dir        string `json:"dir"`
+	Size       int64  `json:"size"`
+	Downloaded int64  `json:"downloaded,omitempty"`
+	Total      int64  `json:"total,omitempty"`
+	SHA256     string `json:"sha256"`
 }
 
 type UpdateSource struct {
@@ -765,6 +805,8 @@ func (a *App) CheckUpdate(updateJSONURL string) UpdateCheckResult {
 	if hasUpdate {
 		message = fmt.Sprintf("发现新版本 %s", info.Version)
 	}
+	normalizedSHA := strings.ToLower(strings.TrimSpace(info.SHA256))
+	resumableBytes, resumableTotal := a.inspectResumableUpdate(downloadURL, normalizedSHA)
 	return UpdateCheckResult{
 		Success:        true,
 		Message:        message,
@@ -773,9 +815,11 @@ func (a *App) CheckUpdate(updateJSONURL string) UpdateCheckResult {
 		HasUpdate:      hasUpdate,
 		Notes:          info.Notes,
 		URL:            downloadURL,
-		SHA256:         strings.ToLower(strings.TrimSpace(info.SHA256)),
+		SHA256:         normalizedSHA,
 		UpdateJSONURL:  updateJSONURL,
 		History:        info.History,
+		ResumableBytes: resumableBytes,
+		ResumableTotal: resumableTotal,
 	}
 }
 
@@ -874,8 +918,19 @@ func copyUpdateBodyWithProgress(dst io.Writer, src io.ReadCloser, idleTimeout ti
 	}
 }
 
+// CancelUpdateDownload 暂停/取消当前正在进行的更新包下载（已下载的分片会保留用于断点续传）
+func (a *App) CancelUpdateDownload() AdbResult {
+	a.updateMu.Lock()
+	cancel := a.updateDownloadCancel
+	a.updateMu.Unlock()
+	if cancel == nil {
+		return AdbResult{Success: false, Message: "当前没有正在进行的更新包下载"}
+	}
+	cancel()
+	return AdbResult{Success: true, Message: "正在暂停下载并保存已下载进度"}
+}
+
 func (a *App) DownloadUpdate(updateURL, expectedSHA256 string) UpdateDownloadResult {
-	a.setDownloadedUpdatePath("")
 	updateURL = strings.TrimSpace(updateURL)
 	if updateURL == "" {
 		return UpdateDownloadResult{Success: false, Message: "更新包 URL 为空"}
@@ -885,10 +940,32 @@ func (a *App) DownloadUpdate(updateURL, expectedSHA256 string) UpdateDownloadRes
 		return UpdateDownloadResult{Success: false, Message: err.Error()}
 	}
 
-	fileName := filepath.Base(parsed.Path)
-	if fileName == "." || fileName == "/" || strings.TrimSpace(fileName) == "" {
-		fileName = "voice-qa-update.zip"
+	parent := a.ctx
+	if parent == nil {
+		parent = context.Background()
 	}
+	downloadCtx, cancel := context.WithCancel(parent)
+	a.updateMu.Lock()
+	if a.updateDownloadCancel != nil {
+		a.updateMu.Unlock()
+		cancel()
+		return UpdateDownloadResult{Success: false, Message: "当前已有更新包正在下载，请等待完成或先暂停"}
+	}
+	a.downloadedUpdatePath = ""
+	a.updateDownloadSeq++
+	seq := a.updateDownloadSeq
+	a.updateDownloadCancel = cancel
+	a.updateMu.Unlock()
+	defer func() {
+		cancel()
+		a.updateMu.Lock()
+		if a.updateDownloadSeq == seq {
+			a.updateDownloadCancel = nil
+		}
+		a.updateMu.Unlock()
+	}()
+
+	fileName := safeUpdateFileName(parsed.Path)
 	updateDir := a.updateDownloadDir()
 	if err := os.MkdirAll(updateDir, 0755); err != nil {
 		fallbackDir := filepath.Join(a.resolvedOutputDir(), "updates")
@@ -897,76 +974,29 @@ func (a *App) DownloadUpdate(updateURL, expectedSHA256 string) UpdateDownloadRes
 		}
 		updateDir = fallbackDir
 	}
-	targetPath := filepath.Join(updateDir, fileName)
 
 	client := newUpdateDownloadClient()
 	defer client.CloseIdleConnections()
-	requestContext := context.Background()
-	if a.ctx != nil {
-		requestContext = a.ctx
-	}
-	req, err := http.NewRequestWithContext(requestContext, http.MethodGet, parsed.String(), nil)
-	if err != nil {
-		return UpdateDownloadResult{Success: false, Message: fmt.Sprintf("创建下载请求失败: %v", err), Dir: updateDir}
-	}
-	resp, err := client.Do(req)
-	if err != nil {
-		return UpdateDownloadResult{Success: false, Message: fmt.Sprintf("下载失败: %v", err), Dir: updateDir}
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return UpdateDownloadResult{Success: false, Message: fmt.Sprintf("下载失败: HTTP %d", resp.StatusCode), Dir: updateDir}
-	}
 
-	tmpPath := targetPath + ".download"
-	file, err := os.Create(tmpPath)
-	if err != nil {
-		return UpdateDownloadResult{Success: false, Message: fmt.Sprintf("创建文件失败: %v", err), Dir: updateDir}
+	result := downloadUpdateArchive(
+		downloadCtx,
+		client,
+		parsed.String(),
+		expectedSHA256,
+		updateDir,
+		fileName,
+		defaultUpdateDownloadOptions(),
+		func(downloaded, total int64, resumed bool) {
+			a.emitUpdateDownloadProgress(downloaded, total, resumed)
+		},
+	)
+	if result.Success {
+		a.setDownloadedUpdatePath(result.FilePath)
 	}
-	hasher := sha256.New()
-	totalSize := resp.ContentLength
-	a.emitUpdateDownloadProgress(0, totalSize)
-	lastProgressEmit := time.Time{}
-	size, copyErr := copyUpdateBodyWithProgress(io.MultiWriter(file, hasher), resp.Body, updateDownloadIdleTimeout, func(downloaded int64) {
-		now := time.Now()
-		if !lastProgressEmit.IsZero() && now.Sub(lastProgressEmit) < 200*time.Millisecond && (totalSize <= 0 || downloaded < totalSize) {
-			return
-		}
-		lastProgressEmit = now
-		a.emitUpdateDownloadProgress(downloaded, totalSize)
-	})
-	if copyErr == nil && resp.ContentLength >= 0 && size != resp.ContentLength {
-		copyErr = fmt.Errorf("响应数据不完整: 预期 %d 字节，实际 %d 字节", resp.ContentLength, size)
-	}
-	closeErr := file.Close()
-	if copyErr != nil {
-		_ = os.Remove(tmpPath)
-		if errors.Is(copyErr, errUpdateDownloadIdleTimeout) {
-			return UpdateDownloadResult{Success: false, Message: fmt.Sprintf("下载超时: %v，请检查网络后重试", copyErr), Dir: updateDir}
-		}
-		return UpdateDownloadResult{Success: false, Message: fmt.Sprintf("下载中断: %v", copyErr), Dir: updateDir}
-	}
-	if closeErr != nil {
-		_ = os.Remove(tmpPath)
-		return UpdateDownloadResult{Success: false, Message: fmt.Sprintf("关闭文件失败: %v", closeErr), Dir: updateDir}
-	}
-
-	actualSHA256 := fmt.Sprintf("%x", hasher.Sum(nil))
-	expectedSHA256 = strings.ToLower(strings.TrimSpace(expectedSHA256))
-	if expectedSHA256 != "" && expectedSHA256 != actualSHA256 {
-		_ = os.Remove(tmpPath)
-		return UpdateDownloadResult{Success: false, Message: fmt.Sprintf("SHA256 校验失败: 期望 %s，实际 %s", expectedSHA256, actualSHA256), Dir: updateDir, Size: size, SHA256: actualSHA256}
-	}
-	if err := replaceUpdateArchive(tmpPath, targetPath); err != nil {
-		_ = os.Remove(tmpPath)
-		return UpdateDownloadResult{Success: false, Message: fmt.Sprintf("保存更新包失败: %v", err), Dir: updateDir, Size: size, SHA256: actualSHA256}
-	}
-
-	a.setDownloadedUpdatePath(targetPath)
-	return UpdateDownloadResult{Success: true, Message: "更新包下载完成", FilePath: targetPath, Dir: updateDir, Size: size, SHA256: actualSHA256}
+	return result
 }
 
-func (a *App) emitUpdateDownloadProgress(downloaded, total int64) {
+func (a *App) emitUpdateDownloadProgress(downloaded, total int64, resumed bool) {
 	if a.ctx == nil {
 		return
 	}
@@ -978,6 +1008,7 @@ func (a *App) emitUpdateDownloadProgress(downloaded, total int64) {
 		"downloaded": downloaded,
 		"total":      total,
 		"percent":    percent,
+		"resumed":    resumed,
 	})
 }
 
@@ -1226,10 +1257,23 @@ func (a *App) SelectApkFiles() ([]string, error) {
 
 // InstallApkResult 安装 APK 结果
 type InstallApkResult struct {
-	Serial  string `json:"serial"`
-	ApkFile string `json:"apkFile"`
-	Success bool   `json:"success"`
-	Message string `json:"message"`
+	Serial   string `json:"serial"`
+	ApkFile  string `json:"apkFile"`
+	Success  bool   `json:"success"`
+	Canceled bool   `json:"canceled,omitempty"`
+	Message  string `json:"message"`
+}
+
+// CancelInstallApk 取消当前正在进行的 APK 安装任务
+func (a *App) CancelInstallApk() AdbResult {
+	a.installMu.Lock()
+	cancel := a.installCancel
+	a.installMu.Unlock()
+	if cancel == nil {
+		return AdbResult{Success: false, Message: "当前没有正在进行的 APK 安装任务"}
+	}
+	cancel()
+	return AdbResult{Success: true, Message: "已发送取消请求，正在停止安装并清理临时资源"}
 }
 
 // InstallApk 安装 APK 到指定设备
@@ -1264,8 +1308,21 @@ func (a *App) InstallApk(serial, apkPath string) InstallApkResult {
 	if parent == nil {
 		parent = context.Background()
 	}
-	ctx, cancel := context.WithTimeout(parent, 40*time.Minute)
-	defer cancel()
+	ctx, cancel := context.WithTimeout(parent, 30*time.Minute)
+	a.installMu.Lock()
+	a.installSeq++
+	seq := a.installSeq
+	a.installCancel = cancel
+	a.installMu.Unlock()
+	defer func() {
+		cancel()
+		a.installMu.Lock()
+		if a.installSeq == seq {
+			a.installCancel = nil
+		}
+		a.installMu.Unlock()
+	}()
+
 	message, err := adb.InstallAPK(ctx, resolvedSerial, apkPath, func(message string) {
 		if a.ctx != nil {
 			runtime.EventsEmit(a.ctx, "apk-install-progress", map[string]string{
@@ -1274,7 +1331,12 @@ func (a *App) InstallApk(serial, apkPath string) InstallApkResult {
 		}
 	})
 	if err != nil {
-		return InstallApkResult{Serial: resolvedSerial, ApkFile: baseName, Message: err.Error()}
+		return InstallApkResult{
+			Serial:   resolvedSerial,
+			ApkFile:  baseName,
+			Canceled: errors.Is(err, context.Canceled),
+			Message:  err.Error(),
+		}
 	}
 	return InstallApkResult{Serial: resolvedSerial, ApkFile: baseName, Success: true, Message: message}
 }
@@ -1376,12 +1438,15 @@ type PopupEvent struct {
 
 // ManualRecordingResult 手动录屏操作结果
 type ManualRecordingResult struct {
-	Success    bool   `json:"success"`
-	Message    string `json:"message"`
-	Path       string `json:"path"`
-	Serial     string `json:"serial"`
-	DurationMs int64  `json:"durationMs"`
-	SaveMs     int64  `json:"saveMs"`
+	Success     bool   `json:"success"`
+	Message     string `json:"message"`
+	Path        string `json:"path"`
+	Serial      string `json:"serial"`
+	DurationMs  int64  `json:"durationMs"`
+	SaveMs      int64  `json:"saveMs"`
+	RawFrames   int    `json:"rawFrames,omitempty"`
+	FinalFrames int    `json:"finalFrames,omitempty"`
+	Normalized  bool   `json:"normalized,omitempty"`
 }
 
 // RunAdbCommand 执行 adb 命令，adb 仅使用程序目录或当前目录下的 adb/adb.exe
@@ -2336,15 +2401,39 @@ func (a *App) StopManualScreenRecording() ManualRecordingResult {
 		durationMs = 0
 	}
 	saveMs := savedAt.Sub(stopRequestedAt).Milliseconds()
+	stats := recorder.Stats()
+	message := formatManualRecordingSavedMessage(outputPath, durationMs, saveMs, stats)
 
 	return ManualRecordingResult{
-		Success:    true,
-		Message:    fmt.Sprintf("录屏已保存: %s（录制约 %.1f 秒，保存耗时 %.1f 秒）", outputPath, float64(durationMs)/1000, float64(saveMs)/1000),
-		Path:       outputPath,
-		Serial:     serial,
-		DurationMs: durationMs,
-		SaveMs:     saveMs,
+		Success:     true,
+		Message:     message,
+		Path:        outputPath,
+		Serial:      serial,
+		DurationMs:  durationMs,
+		SaveMs:      saveMs,
+		RawFrames:   stats.RawFrames,
+		FinalFrames: stats.FinalFrames,
+		Normalized:  stats.Normalized,
 	}
+}
+
+func formatManualRecordingSavedMessage(outputPath string, durationMs, saveMs int64, stats adb.VideoRecordingStats) string {
+	recSec := float64(durationMs) / 1000
+	saveSec := float64(saveMs) / 1000
+	if stats.Normalized {
+		finalSec := stats.FinalDuration.Seconds()
+		if finalSec <= 0 {
+			finalSec = recSec
+		}
+		if stats.RawFrames > 0 && stats.RawFrames <= 5 {
+			return fmt.Sprintf("录屏已保存: %s（录制约 %.1f 秒，原始静屏仅 %d 帧，已自动补帧修复至 %.1f 秒/30fps，保存耗时 %.1f 秒）", outputPath, recSec, stats.RawFrames, finalSec, saveSec)
+		}
+		return fmt.Sprintf("录屏已保存: %s（录制约 %.1f 秒，已规范化为 %.1f 秒/30fps MP4，保存耗时 %.1f 秒）", outputPath, recSec, finalSec, saveSec)
+	}
+	if stats.NormalizeWarning != "" {
+		return fmt.Sprintf("录屏已保存: %s（录制约 %.1f 秒，保存耗时 %.1f 秒；已保留原始录屏：%s）", outputPath, recSec, saveSec, stats.NormalizeWarning)
+	}
+	return fmt.Sprintf("录屏已保存: %s（录制约 %.1f 秒，保存耗时 %.1f 秒）", outputPath, recSec, saveSec)
 }
 
 func (a *App) resolveAdbDevice(serial string) (string, error) {

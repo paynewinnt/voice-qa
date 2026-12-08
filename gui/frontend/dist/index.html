@@ -1525,9 +1525,49 @@
             grid-column: 1 / -1;
         }
 
-        #perf .perf-overall-section {
+        #perf .perf-overall-section,
+        #perf .perf-complete-section {
             grid-column: 1 / -1;
         }
+
+        .perf-complete-toolbar {
+            display: flex;
+            align-items: end;
+            flex-wrap: wrap;
+            gap: 10px;
+        }
+
+        .perf-complete-toolbar .form-group {
+            flex: 1 1 240px;
+            min-width: 0;
+            margin: 0;
+        }
+
+        .perf-complete-toolbar .perf-complete-threshold {
+            flex: 0 1 180px;
+        }
+
+        .perf-complete-sources {
+            margin: 8px 0;
+            max-height: 160px;
+            overflow: auto;
+        }
+
+        .perf-complete-source {
+            display: flex;
+            align-items: start;
+            gap: 8px;
+            padding: 6px 0;
+            border-bottom: 1px solid #e2e8f0;
+            overflow-wrap: anywhere;
+        }
+
+        .perf-complete-source input {
+            flex: 0 0 auto;
+            min-height: 0 !important;
+        }
+
+        #perfCompleteStatus { overflow-wrap: anywhere; }
 
         #perfPkgSelect {
             height: 70px;
@@ -2418,6 +2458,186 @@
             .lan-controls #lanScanBtn { grid-column: 1 / -1; }
             .lan-footer { gap: 8px; }
         }
+        .dev-connect-section .section-header {
+            flex-wrap: wrap;
+        }
+        .dev-connect-header-actions {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            flex-wrap: wrap;
+        }
+        #adbHelperDialog { padding: 16px; }
+        .adb-helper-dialog {
+            width: min(860px, 100%);
+            max-height: calc(100dvh - 32px);
+            display: flex;
+            flex-direction: column;
+            padding: 16px;
+            gap: 12px;
+            min-width: 0;
+        }
+        .adb-helper-tabs {
+            display: flex;
+            gap: 6px;
+            flex-wrap: wrap;
+            border-bottom: 1px solid #e4e9f0;
+            padding-bottom: 8px;
+        }
+        .adb-helper-tab {
+            padding: 7px 12px;
+            border: 1px solid #d1dbeb;
+            border-radius: 6px;
+            background: #f8fafc;
+            color: #334155;
+            font-size: 13px;
+            font-weight: 600;
+            cursor: pointer;
+        }
+        .adb-helper-tab.active {
+            background: #2563a9;
+            border-color: #2563a9;
+            color: #ffffff;
+        }
+        .adb-helper-body {
+            flex: 1;
+            min-height: 0;
+            overflow: auto;
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+        }
+        .adb-helper-panel[hidden] { display: none; }
+        .adb-helper-panel {
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+        }
+        .adb-vendor-pills {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 6px;
+        }
+        .adb-vendor-pill {
+            padding: 6px 12px;
+            border: 1px solid #cbd5e1;
+            border-radius: 999px;
+            background: #ffffff;
+            color: #334155;
+            font-size: 13px;
+            cursor: pointer;
+        }
+        .adb-vendor-pill.active {
+            background: #edf5ff;
+            border-color: #2563a9;
+            color: #1d4f8a;
+            font-weight: 600;
+        }
+        .adb-guide-card, .adb-helper-box {
+            border: 1px solid #d1dbeb;
+            border-radius: 6px;
+            background: #f8fafc;
+            padding: 12px;
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+        }
+        .adb-guide-head {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            flex-wrap: wrap;
+        }
+        .adb-guide-head h3 {
+            margin: 0;
+            font-size: 15px;
+            color: #0f172a;
+        }
+        .adb-guide-tag {
+            display: inline-block;
+            padding: 2px 8px;
+            border-radius: 999px;
+            font-size: 12px;
+            font-weight: 600;
+            background: #e2ecf8;
+            color: #1d4f8a;
+        }
+        .adb-guide-summary {
+            margin: 0;
+            font-size: 13px;
+            color: #475569;
+        }
+        .adb-guide-steps {
+            margin: 0;
+            padding-left: 20px;
+            font-size: 13px;
+            line-height: 1.65;
+            color: #1e293b;
+        }
+        .adb-guide-notice {
+            padding: 8px 10px;
+            border-radius: 4px;
+            background: #fff8e6;
+            border: 1px solid #f0d58c;
+            color: #855209;
+            font-size: 12px;
+            line-height: 1.5;
+        }
+        .adb-tool-row {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            flex-wrap: wrap;
+            padding-top: 6px;
+            border-top: 1px dashed #cbd5e1;
+        }
+        .adb-tool-path {
+            font-size: 12px;
+            color: #334155;
+            overflow-wrap: anywhere;
+            flex: 1;
+            min-width: 180px;
+        }
+        .adb-wait-grid {
+            display: grid;
+            grid-template-columns: minmax(150px, 1.5fr) 88px 104px auto;
+            gap: 8px;
+            align-items: end;
+        }
+        .adb-wait-grid .form-group { margin: 0; min-width: 0; }
+        .adb-wait-grid input { width: 100%; min-width: 0; padding: 8px; }
+        #adbHelperWaitProgress { width: 100%; height: 6px; accent-color: #218561; }
+        .adb-pair-grid {
+            display: grid;
+            grid-template-columns: repeat(3, minmax(0, 1fr));
+            gap: 10px;
+        }
+        .adb-pair-grid .form-group { margin: 0; min-width: 0; }
+        .adb-pair-grid input { width: 100%; min-width: 0; padding: 8px; }
+        .adb-pair-endpoints {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 6px;
+        }
+        .adb-pair-endpoints[hidden] { display: none; }
+        .adb-helper-status {
+            font-size: 13px;
+            line-height: 1.5;
+            white-space: pre-wrap;
+            overflow-wrap: anywhere;
+        }
+        .adb-helper-status.ok { color: #16784d; }
+        .adb-helper-status.err { color: #b32932; }
+        .adb-helper-status.info { color: #334155; }
+        @media (max-width: 700px) {
+            #adbHelperDialog { padding: 8px; }
+            .adb-helper-dialog { max-height: calc(100dvh - 16px); padding: 12px; gap: 8px; }
+            .adb-wait-grid { grid-template-columns: minmax(0, 1fr) 84px; }
+            .adb-wait-grid #adbHelperWaitBtn { grid-column: 1 / -1; }
+            .adb-pair-grid { grid-template-columns: 1fr; }
+        }
     </style>
 </head>
 <body>
@@ -2446,7 +2666,10 @@
                 <section class="feature-section dev-connect-section tone-blue">
                 <div class="section-header">
                     <span class="section-title">设备连接</span>
-                    <button class="btn btn-secondary" id="devLANOpenBtn" onclick="devLANOpen()" style="padding:6px 10px;font-size:13px;">局域网发现</button>
+                    <div class="dev-connect-header-actions">
+                        <button class="btn btn-primary" id="devAdbHelperOpenBtn" onclick="devAdbHelperOpen()" style="padding:6px 10px;font-size:13px;">开启 ADB</button>
+                        <button class="btn btn-secondary" id="devLANOpenBtn" onclick="devLANOpen()" style="padding:6px 10px;font-size:13px;">局域网发现</button>
+                    </div>
                 </div>
 
                 <div class="adb-connect-area">
@@ -2524,6 +2747,7 @@
                 <div style="display:flex;gap:10px;flex-wrap:wrap;">
                     <button class="btn btn-secondary" id="devSelectApksBtn" onclick="devSelectApks()">选择 APK 文件</button>
                     <button class="btn btn-primary" id="devInstallBtn" onclick="devInstallApks()" disabled>安装 APK</button>
+                    <button class="btn btn-danger" id="devCancelInstallBtn" onclick="devCancelInstall()" style="display:none;" disabled>取消安装</button>
                 </div>
 
                 <div class="status-text" id="devInstallStatus"></div>
@@ -3105,6 +3329,27 @@
                 </div>
                 <div class="output-console" id="perfOverallOutput"></div>
                 </section>
+
+                <section class="feature-section perf-complete-section tone-blue">
+                    <div class="section-header">
+                        <span class="section-title">完整测试报告</span>
+                        <span class="field-help" id="perfCompleteSelection">启动记录 0 条 · 综合性能 0 批</span>
+                    </div>
+                    <div class="perf-complete-toolbar">
+                        <div class="form-group">
+                            <label for="perfCompleteTitle">报告标题</label>
+                            <input id="perfCompleteTitle" value="应用性能测试报告" maxlength="100">
+                        </div>
+                        <div class="form-group perf-complete-threshold">
+                            <label for="perfCompleteThreshold">完整加载建议值（ms）</label>
+                            <input id="perfCompleteThreshold" type="number" min="1" max="3600000" value="5000">
+                        </div>
+                        <button class="btn btn-primary" id="perfCompleteGenerateBtn" onclick="perfGenerateCompleteReport()" disabled>生成完整 Markdown 报告</button>
+                        <button class="btn btn-secondary" id="perfCompleteOpenBtn" onclick="perfOpenCompleteReport()" disabled>打开报告目录</button>
+                    </div>
+                    <div class="perf-complete-sources" id="perfCompleteSources"></div>
+                    <div class="status-text" id="perfCompleteStatus" role="status"></div>
+                </section>
             </div>
 
             <!-- 生成语音 -->
@@ -3330,7 +3575,7 @@
                 <div class="update-workspace">
                 <div>
                 <div class="alert alert-info" style="font-size:13px;">
-                    默认从公网云服务器读取版本清单和更新包。下载校验完成后会自动更新并重启程序。
+                    默认从公网云服务器读取版本清单和更新包，支持断点续传（网络波动自动续传，暂停或中断后可从已下载进度继续）。下载校验完成后会自动更新并重启程序。
                 </div>
 
                 <div class="form-group">
@@ -3359,6 +3604,7 @@
                 <div class="btn-group">
                     <button class="btn btn-primary" id="checkUpdateBtn" onclick="checkUpdate()">检查更新</button>
                     <button class="btn btn-success" id="downloadUpdateBtn" onclick="downloadUpdate()" disabled>下载更新包</button>
+                    <button class="btn btn-danger" id="cancelUpdateDownloadBtn" onclick="cancelUpdateDownload()" style="display:none;" disabled>暂停下载</button>
                     <button class="btn btn-secondary" id="openUpdateDirBtn" onclick="openUpdateDir()" disabled>打开下载目录</button>
                     <button class="btn btn-secondary" id="updateHistoryBtn" onclick="toggleUpdateHistory()" aria-expanded="false">历史变更</button>
                 </div>
@@ -3427,6 +3673,94 @@
         </div>
     </div>
 
+    <div class="dialog-overlay" id="adbHelperDialog" aria-hidden="true">
+        <div class="dialog adb-helper-dialog" role="dialog" aria-modal="true" aria-labelledby="adbHelperTitle">
+            <div class="lan-heading">
+                <h2 id="adbHelperTitle">开启设备 ADB 助手</h2>
+                <button class="btn btn-secondary lan-close" type="button" title="关闭" aria-label="关闭开启 ADB 助手" onclick="devAdbHelperClose()">×</button>
+            </div>
+            <div class="adb-helper-tabs" role="tablist" aria-label="无线开启 ADB 方式">
+                <button type="button" class="adb-helper-tab active" id="adbHelperTabVendors" role="tab" aria-selected="true" onclick="devAdbHelperSwitchTab('vendors')">音箱无线开启与自动秒连</button>
+                <button type="button" class="adb-helper-tab" id="adbHelperTabPair" role="tab" aria-selected="false" onclick="devAdbHelperSwitchTab('pair')">Android 11+ 无线配对</button>
+            </div>
+            <div class="adb-helper-body">
+                <div class="adb-helper-panel" id="adbHelperPanelVendors" role="tabpanel" aria-labelledby="adbHelperTabVendors">
+                    <div class="adb-vendor-pills" id="adbHelperVendorPills"></div>
+                    <div class="adb-guide-card" id="adbHelperVendorCard">
+                        <div class="adb-guide-head">
+                            <h3 id="adbHelperVendorName">正在加载厂商指引...</h3>
+                            <span class="adb-guide-tag" id="adbHelperVendorTag"></span>
+                        </div>
+                        <p class="adb-guide-summary" id="adbHelperVendorSummary"></p>
+                        <ol class="adb-guide-steps" id="adbHelperVendorSteps"></ol>
+                        <div class="adb-guide-notice" id="adbHelperVendorNotice" hidden></div>
+                        <div class="adb-tool-row" id="adbHelperToolBox" hidden>
+                            <div class="adb-tool-path" id="adbHelperToolPath">尚未选择本机厂商工具（如 SHCMCC_PC_tools.exe）</div>
+                            <div class="btn-group" style="margin:0;">
+                                <button type="button" class="btn btn-secondary" id="adbHelperSelectToolBtn" onclick="devAdbHelperSelectTool()">选择工具</button>
+                                <button type="button" class="btn btn-primary" id="adbHelperLaunchToolBtn" onclick="devAdbHelperLaunchTool()" disabled>启动工具并自动等连</button>
+                                <button type="button" class="btn btn-secondary" id="adbHelperClearToolBtn" onclick="devAdbHelperClearTool()" hidden>清除</button>
+                            </div>
+                            <div class="adb-helper-status info" id="adbHelperToolStatus" style="width:100%;"></div>
+                        </div>
+                    </div>
+                    <div class="adb-helper-box">
+                        <div class="adb-guide-head">
+                            <h3>开启后自动等待并连接</h3>
+                            <span class="field-help">填好设备 IP 先开始等待，设备端完成开启后端口开放即自动连入</span>
+                        </div>
+                        <div class="adb-wait-grid">
+                            <div class="form-group">
+                                <label for="adbHelperWaitIp">目标设备 IP</label>
+                                <input id="adbHelperWaitIp" type="text" placeholder="如 192.168.1.200">
+                            </div>
+                            <div class="form-group">
+                                <label for="adbHelperWaitPort">端口</label>
+                                <input id="adbHelperWaitPort" type="number" min="1" max="65535" value="5555">
+                            </div>
+                            <div class="form-group">
+                                <label for="adbHelperWaitTimeout">等待时长(秒)</label>
+                                <input id="adbHelperWaitTimeout" type="number" min="5" max="600" value="120">
+                            </div>
+                            <button type="button" class="btn btn-primary" id="adbHelperWaitBtn" onclick="devAdbHelperWaitConnect()">开始等待并自动连接</button>
+                        </div>
+                        <progress id="adbHelperWaitProgress" max="120" value="0" aria-label="自动等待连接进度"></progress>
+                        <div class="adb-helper-status info" id="adbHelperWaitStatus" role="status" aria-live="polite">填写设备 IP 后点击开始等待</div>
+                    </div>
+                </div>
+
+                <div class="adb-helper-panel" id="adbHelperPanelPair" role="tabpanel" aria-labelledby="adbHelperTabPair" hidden>
+                    <div class="adb-helper-box">
+                        <div class="adb-guide-head">
+                            <h3>Android 11+ 无线调试配对（adb pair）</h3>
+                            <button type="button" class="btn btn-secondary" id="adbHelperDiscoverPairBtn" onclick="devAdbHelperDiscoverPair()" style="padding:5px 10px;font-size:12px;">自动发现配对端口</button>
+                        </div>
+                        <div class="field-help">在设备「开发者选项 → 无线调试 → 使用配对码配对设备」中查看 6 位配对码；点击「自动发现配对端口」可通过 mDNS 自动填充配对地址与调试连接地址。</div>
+                        <div class="adb-pair-endpoints" id="adbHelperPairEndpoints" hidden></div>
+                        <div class="adb-pair-grid">
+                            <div class="form-group">
+                                <label for="adbHelperPairAddr">配对地址 (IP:配对端口)</label>
+                                <input id="adbHelperPairAddr" type="text" placeholder="如 192.168.1.50:37123">
+                            </div>
+                            <div class="form-group">
+                                <label for="adbHelperPairCode">无线配对码</label>
+                                <input id="adbHelperPairCode" type="text" placeholder="6 位配对码" autocomplete="off">
+                            </div>
+                            <div class="form-group">
+                                <label for="adbHelperPairConnectAddr">调试连接地址（可选）</label>
+                                <input id="adbHelperPairConnectAddr" type="text" placeholder="IP:调试端口 或仅填端口号">
+                            </div>
+                        </div>
+                        <div class="btn-group" style="margin:0;">
+                            <button type="button" class="btn btn-primary" id="adbHelperPairBtn" onclick="devAdbHelperPair()">配对并连接</button>
+                        </div>
+                        <div class="adb-helper-status info" id="adbHelperPairStatus" role="status" aria-live="polite">输入配对地址和配对码后点击「配对并连接」</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
     <div class="dialog-overlay" id="appDialog" aria-hidden="true">
         <div class="dialog" role="alertdialog" aria-modal="true" aria-labelledby="appDialogTitle" aria-describedby="appDialogMessage">
             <div class="dialog-header" id="appDialogTitle">提示</div>
@@ -3444,6 +3778,7 @@
         let activeDialogResolver = null;
         let pendingUpdate = null;
         let downloadedUpdateDir = '';
+        let updateDownloading = false;
         let updateHistoryEntries = [];
         let updateHistoryLoadedUrl = '';
 
@@ -3565,7 +3900,10 @@
         // ===== 设备管理相关 =====
         let devSelectedApks = []; // 已选的 APK 文件路径
         let devInstallBusy = false;
+        let devInstallCanceling = false;
         let devInstallActive = null;
+        let devInstallProgressLine = null;
+        let devInstallProgressKey = '';
         let devRecording = false;
         let devRecordingBusy = false;
         let devRecordingSerial = '';
@@ -3828,6 +4166,422 @@
                     devLAN.mode = '';
                     devLAN.stopping = false;
                     devLANRender();
+                }
+            }
+        }
+
+        // ===== 开启 ADB 助手 =====
+        const devAdbHelper = {
+            visible: false,
+            tab: 'vendors',
+            mode: '',
+            stopping: false,
+            requestID: '',
+            sequence: 0,
+            vendors: [],
+            activeVendorId: 'zte',
+            toolInfo: null
+        };
+
+        function devAdbHelperRequestID() { return `adb-helper-${Date.now()}-${++devAdbHelper.sequence}`; }
+
+        function devAdbHelperSetStatus(id, text, kind = 'info') {
+            const el = document.getElementById(id);
+            if (!el) return;
+            el.textContent = text || '';
+            el.className = 'adb-helper-status ' + kind;
+        }
+
+        function devAdbHelperSwitchTab(tab) {
+            devAdbHelper.tab = tab === 'pair' ? 'pair' : 'vendors';
+            const map = [
+                ['vendors', 'adbHelperTabVendors', 'adbHelperPanelVendors'],
+                ['pair', 'adbHelperTabPair', 'adbHelperPanelPair']
+            ];
+            for (const [key, tabId, panelId] of map) {
+                const active = key === devAdbHelper.tab;
+                const tabBtn = document.getElementById(tabId);
+                const panel = document.getElementById(panelId);
+                if (tabBtn) {
+                    tabBtn.classList.toggle('active', active);
+                    tabBtn.setAttribute('aria-selected', active ? 'true' : 'false');
+                }
+                if (panel) panel.hidden = !active;
+            }
+            if (devAdbHelper.tab === 'pair' && devAdbHelper.visible && !devAdbHelper.mode) {
+                devAdbHelperDiscoverPair(true);
+            }
+        }
+
+        function devAdbHelperSyncControls() {
+            const busy = !!devAdbHelper.mode;
+            const waitBtn = document.getElementById('adbHelperWaitBtn');
+            if (waitBtn) {
+                waitBtn.textContent = devAdbHelper.mode === 'wait'
+                    ? (devAdbHelper.stopping ? '正在停止...' : '停止等待')
+                    : '开始等待并自动连接';
+                waitBtn.disabled = devAdbHelper.stopping || (busy && devAdbHelper.mode !== 'wait');
+            }
+            ['adbHelperWaitIp', 'adbHelperWaitPort', 'adbHelperWaitTimeout'].forEach(id => {
+                const el = document.getElementById(id);
+                if (el) el.disabled = busy;
+            });
+            const pairBtn = document.getElementById('adbHelperPairBtn');
+            if (pairBtn) {
+                pairBtn.textContent = devAdbHelper.mode === 'pair' ? '正在配对...' : '配对并连接';
+                pairBtn.disabled = busy;
+            }
+            ['adbHelperPairAddr', 'adbHelperPairCode', 'adbHelperPairConnectAddr', 'adbHelperDiscoverPairBtn'].forEach(id => {
+                const el = document.getElementById(id);
+                if (el) el.disabled = busy;
+            });
+            const launchBtn = document.getElementById('adbHelperLaunchToolBtn');
+            if (launchBtn) {
+                launchBtn.disabled = !(devAdbHelper.toolInfo && devAdbHelper.toolInfo.exists && devAdbHelper.toolInfo.supported);
+            }
+            const clearBtn = document.getElementById('adbHelperClearToolBtn');
+            if (clearBtn) {
+                clearBtn.hidden = !(devAdbHelper.toolInfo && devAdbHelper.toolInfo.path);
+            }
+        }
+
+        async function devAdbHelperOpen() {
+            if (devAdbHelper.visible) return;
+            devAdbHelper.visible = true;
+            document.body.classList.add('lan-open');
+            const dialog = document.getElementById('adbHelperDialog');
+            dialog.classList.add('active');
+            dialog.setAttribute('aria-hidden', 'false');
+
+            const mainIp = (document.getElementById('devAdbIp').value || '').trim();
+            const waitIpInput = document.getElementById('adbHelperWaitIp');
+            if (mainIp && !waitIpInput.value.trim()) {
+                const idx = mainIp.lastIndexOf(':');
+                if (idx > 0 && /^\d+$/.test(mainIp.slice(idx + 1)) && !mainIp.includes('[')) {
+                    waitIpInput.value = mainIp.slice(0, idx);
+                    document.getElementById('adbHelperWaitPort').value = mainIp.slice(idx + 1);
+                } else {
+                    waitIpInput.value = mainIp;
+                }
+            }
+
+            devAdbHelperSwitchTab(devAdbHelper.tab || 'vendors');
+            devAdbHelperSyncControls();
+            await Promise.all([devAdbHelperLoadVendors(), devAdbHelperLoadToolInfo()]);
+            document.getElementById('adbHelperTabVendors').focus();
+        }
+
+        async function devAdbHelperClose() {
+            devAdbHelper.visible = false;
+            document.body.classList.remove('lan-open');
+            const dialog = document.getElementById('adbHelperDialog');
+            dialog.classList.remove('active');
+            dialog.setAttribute('aria-hidden', 'true');
+            const openBtn = document.getElementById('devAdbHelperOpenBtn');
+            if (openBtn && typeof openBtn.focus === 'function') openBtn.focus();
+            if (devAdbHelper.mode) {
+                await devAdbHelperStop();
+            }
+        }
+
+        async function devAdbHelperStop() {
+            if (devAdbHelper.stopping || !devAdbHelper.requestID) return;
+            const requestID = devAdbHelper.requestID;
+            devAdbHelper.stopping = true;
+            if (devAdbHelper.mode === 'wait') {
+                devAdbHelperSetStatus('adbHelperWaitStatus', '正在停止等待...', 'info');
+            }
+            devAdbHelperSyncControls();
+            try {
+                await window.go.main.App.CancelAdbHelperOperation(requestID);
+            } catch (error) {
+                if (requestID === devAdbHelper.requestID) {
+                    devAdbHelper.stopping = false;
+                    devAdbHelperSetStatus('adbHelperWaitStatus', '停止失败：' + error, 'err');
+                    devAdbHelperSyncControls();
+                }
+            }
+        }
+
+        async function devAdbHelperLoadVendors() {
+            if (devAdbHelper.vendors.length) {
+                devAdbHelperRenderVendors();
+                return;
+            }
+            try {
+                const vendors = await window.go.main.App.GetAdbHelperVendors();
+                devAdbHelper.vendors = Array.isArray(vendors) ? vendors : [];
+                if (devAdbHelper.vendors.length && !devAdbHelper.vendors.some(v => v.id === devAdbHelper.activeVendorId)) {
+                    devAdbHelper.activeVendorId = devAdbHelper.vendors[0].id;
+                }
+                devAdbHelperRenderVendors();
+            } catch (error) {
+                document.getElementById('adbHelperVendorName').textContent = '加载厂商指引失败';
+                document.getElementById('adbHelperVendorSummary').textContent = String(error);
+            }
+        }
+
+        function devAdbHelperSelectVendor(vendorId) {
+            devAdbHelper.activeVendorId = vendorId;
+            devAdbHelperRenderVendors();
+        }
+
+        function devAdbHelperRenderVendors() {
+            const pills = document.getElementById('adbHelperVendorPills');
+            pills.replaceChildren();
+            for (const vendor of devAdbHelper.vendors) {
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                btn.className = 'adb-vendor-pill' + (vendor.id === devAdbHelper.activeVendorId ? ' active' : '');
+                btn.textContent = vendor.name;
+                btn.addEventListener('click', () => devAdbHelperSelectVendor(vendor.id));
+                pills.appendChild(btn);
+            }
+            const active = devAdbHelper.vendors.find(v => v.id === devAdbHelper.activeVendorId) || devAdbHelper.vendors[0];
+            if (!active) return;
+            document.getElementById('adbHelperVendorName').textContent = active.name;
+            document.getElementById('adbHelperVendorTag').textContent = active.tag || '';
+            document.getElementById('adbHelperVendorSummary').textContent = active.summary || '';
+            const stepsEl = document.getElementById('adbHelperVendorSteps');
+            stepsEl.replaceChildren();
+            for (const step of (active.steps || [])) {
+                const li = document.createElement('li');
+                li.textContent = step;
+                stepsEl.appendChild(li);
+            }
+            const noticeEl = document.getElementById('adbHelperVendorNotice');
+            if (active.notice) {
+                noticeEl.textContent = active.notice;
+                noticeEl.hidden = false;
+            } else {
+                noticeEl.textContent = '';
+                noticeEl.hidden = true;
+            }
+            document.getElementById('adbHelperToolBox').hidden = !active.supportsExternalTool;
+            if (active.defaultPort) {
+                const portInput = document.getElementById('adbHelperWaitPort');
+                if (portInput && !portInput.value) portInput.value = String(active.defaultPort);
+            }
+            devAdbHelperRenderToolInfo();
+        }
+
+        async function devAdbHelperLoadToolInfo() {
+            try {
+                devAdbHelper.toolInfo = await window.go.main.App.GetAdbVendorToolInfo();
+            } catch (error) {
+                devAdbHelper.toolInfo = { path: '', exists: false, supported: false, message: String(error) };
+            }
+            devAdbHelperRenderToolInfo();
+        }
+
+        function devAdbHelperRenderToolInfo() {
+            const info = devAdbHelper.toolInfo;
+            const pathEl = document.getElementById('adbHelperToolPath');
+            if (!info || !info.path) {
+                pathEl.textContent = '尚未选择本机厂商工具（如 SHCMCC_PC_tools.exe）';
+                devAdbHelperSetStatus('adbHelperToolStatus', '', 'info');
+            } else {
+                pathEl.textContent = `当前工具：${info.name}（${info.path}）`;
+                if (!info.exists || !info.supported) {
+                    devAdbHelperSetStatus('adbHelperToolStatus', info.message || '工具不可用', 'err');
+                } else {
+                    devAdbHelperSetStatus('adbHelperToolStatus', '工具已就绪，填好下方 IP 后点「启动工具并自动等连」一步完成', 'ok');
+                }
+            }
+            devAdbHelperSyncControls();
+        }
+
+        async function devAdbHelperSelectTool() {
+            try {
+                const info = await window.go.main.App.SelectAdbVendorTool();
+                devAdbHelper.toolInfo = info;
+                devAdbHelperRenderToolInfo();
+            } catch (error) {
+                devAdbHelperSetStatus('adbHelperToolStatus', '选择工具失败：' + error, 'err');
+            }
+        }
+
+        async function devAdbHelperClearTool() {
+            try {
+                devAdbHelper.toolInfo = await window.go.main.App.ClearAdbVendorTool();
+                devAdbHelperRenderToolInfo();
+            } catch (error) {
+                devAdbHelperSetStatus('adbHelperToolStatus', '清除失败：' + error, 'err');
+            }
+        }
+
+        async function devAdbHelperLaunchTool() {
+            try {
+                const result = await window.go.main.App.LaunchAdbVendorTool();
+                devAdbHelperSetStatus('adbHelperToolStatus', result.message, result.success ? 'ok' : 'err');
+                if (result.success) {
+                    devAppendOutput(result.message, 'info');
+                    const ip = (document.getElementById('adbHelperWaitIp').value || '').trim();
+                    if (ip && !devAdbHelper.mode) {
+                        devAdbHelperWaitConnect();
+                    }
+                }
+            } catch (error) {
+                devAdbHelperSetStatus('adbHelperToolStatus', '启动失败：' + error, 'err');
+            }
+        }
+
+        async function devAdbHelperAfterConnected(address, message) {
+            if (address) {
+                document.getElementById('devAdbIp').value = address;
+            }
+            const status = document.getElementById('devStatus');
+            status.className = 'alert alert-success';
+            status.textContent = message;
+            devAppendOutput(message, 'success');
+            await devRefresh();
+            if (address) {
+                document.querySelectorAll('.dev-check').forEach(cb => {
+                    if (cb.value === address) cb.checked = true;
+                });
+                devSyncDeviceSelection();
+            }
+        }
+
+        async function devAdbHelperWaitConnect() {
+            if (devAdbHelper.mode === 'wait') return devAdbHelperStop();
+            if (devAdbHelper.mode) return;
+            const ip = document.getElementById('adbHelperWaitIp').value.trim();
+            const port = Number(document.getElementById('adbHelperWaitPort').value) || 5555;
+            const timeoutSeconds = Number(document.getElementById('adbHelperWaitTimeout').value) || 120;
+            if (!ip) {
+                devAdbHelperSetStatus('adbHelperWaitStatus', '请先输入目标设备 IP 地址', 'err');
+                return;
+            }
+            if (!Number.isInteger(port) || port < 1 || port > 65535) {
+                devAdbHelperSetStatus('adbHelperWaitStatus', '端口必须是 1 到 65535 的整数', 'err');
+                return;
+            }
+            const target = ip.includes(':') ? ip : `${ip}:${port}`;
+            devAdbHelper.mode = 'wait';
+            devAdbHelper.stopping = false;
+            const requestID = devAdbHelper.requestID = devAdbHelperRequestID();
+            const progress = document.getElementById('adbHelperWaitProgress');
+            progress.max = Math.max(5, Math.min(600, timeoutSeconds));
+            progress.value = 0;
+            devAdbHelperSetStatus('adbHelperWaitStatus', `正在等待 ${target} 开放 ADB 端口...`, 'info');
+            devAdbHelperSyncControls();
+            try {
+                const result = await window.go.main.App.WaitAndConnectAdb(requestID, target, timeoutSeconds);
+                if (requestID !== devAdbHelper.requestID) return;
+                if (result.success) {
+                    progress.value = progress.max;
+                    devAdbHelperSetStatus('adbHelperWaitStatus', result.message, 'ok');
+                    await devAdbHelperAfterConnected(result.address, result.message);
+                } else {
+                    devAdbHelperSetStatus('adbHelperWaitStatus', result.message || '未能连接到设备', result.canceled ? 'info' : 'err');
+                }
+            } catch (error) {
+                if (requestID === devAdbHelper.requestID) {
+                    devAdbHelperSetStatus('adbHelperWaitStatus', '等待连接失败：' + error, 'err');
+                }
+            } finally {
+                if (requestID === devAdbHelper.requestID) {
+                    devAdbHelper.mode = '';
+                    devAdbHelper.stopping = false;
+                    devAdbHelperSyncControls();
+                }
+            }
+        }
+
+        function devAdbHelperApplyPairEndpoint(endpoint) {
+            if (!endpoint) return;
+            if (endpoint.pairAddress) {
+                document.getElementById('adbHelperPairAddr').value = endpoint.pairAddress;
+            }
+            if (endpoint.connectAddress) {
+                document.getElementById('adbHelperPairConnectAddr').value = endpoint.connectAddress;
+            }
+            const codeInput = document.getElementById('adbHelperPairCode');
+            if (codeInput && typeof codeInput.focus === 'function') codeInput.focus();
+        }
+
+        async function devAdbHelperDiscoverPair(silent = false) {
+            if (devAdbHelper.mode) return;
+            const container = document.getElementById('adbHelperPairEndpoints');
+            if (!silent) {
+                devAdbHelperSetStatus('adbHelperPairStatus', '正在通过 mDNS 发现局域网无线调试设备...', 'info');
+            }
+            try {
+                const endpoints = await window.go.main.App.DiscoverWirelessPairEndpoints();
+                const list = Array.isArray(endpoints) ? endpoints : [];
+                container.replaceChildren();
+                if (!list.length) {
+                    container.hidden = true;
+                    if (!silent) {
+                        devAdbHelperSetStatus('adbHelperPairStatus', '未发现正在广播配对的设备，请确认设备已打开「使用配对码配对设备」页面或手动填写 IP:端口', 'info');
+                    }
+                    return;
+                }
+                for (const ep of list) {
+                    const btn = document.createElement('button');
+                    btn.type = 'button';
+                    btn.className = 'adb-vendor-pill';
+                    const parts = [ep.name || ep.ip];
+                    if (ep.pairAddress) parts.push(`配对 ${ep.pairAddress}`);
+                    if (ep.connectAddress) parts.push(`调试 ${ep.connectAddress}`);
+                    btn.textContent = parts.join(' · ');
+                    btn.addEventListener('click', () => {
+                        devAdbHelperApplyPairEndpoint(ep);
+                        devAdbHelperSetStatus('adbHelperPairStatus', `已填充 ${ep.ip} 端口信息，请输入 6 位配对码后点击「配对并连接」`, 'ok');
+                    });
+                    container.appendChild(btn);
+                }
+                container.hidden = false;
+                const firstPair = list.find(ep => ep.pairAddress);
+                if (firstPair && !document.getElementById('adbHelperPairAddr').value.trim()) {
+                    devAdbHelperApplyPairEndpoint(firstPair);
+                    devAdbHelperSetStatus('adbHelperPairStatus', `已自动发现 ${firstPair.pairAddress}，只需输入 6 位配对码即可配对连接`, 'ok');
+                } else if (!silent) {
+                    devAdbHelperSetStatus('adbHelperPairStatus', `发现 ${list.length} 台无线调试设备，点击上方标签即可一键填入端口`, 'ok');
+                }
+            } catch (error) {
+                container.hidden = true;
+                if (!silent) {
+                    devAdbHelperSetStatus('adbHelperPairStatus', '自动发现失败：' + error, 'err');
+                }
+            }
+        }
+
+        async function devAdbHelperPair() {
+            if (devAdbHelper.mode) return;
+            const pairAddr = document.getElementById('adbHelperPairAddr').value.trim();
+            const pairCode = document.getElementById('adbHelperPairCode').value.trim();
+            const connectAddr = document.getElementById('adbHelperPairConnectAddr').value.trim();
+            if (!pairAddr || !pairCode) {
+                devAdbHelperSetStatus('adbHelperPairStatus', '请填写配对地址（IP:配对端口）与配对码', 'err');
+                return;
+            }
+            devAdbHelper.mode = 'pair';
+            devAdbHelper.stopping = false;
+            const requestID = devAdbHelper.requestID = devAdbHelperRequestID();
+            devAdbHelperSetStatus('adbHelperPairStatus', `正在与 ${pairAddr} 配对...`, 'info');
+            devAdbHelperSyncControls();
+            try {
+                const result = await window.go.main.App.PairWirelessAdb(requestID, pairAddr, pairCode, connectAddr);
+                if (requestID !== devAdbHelper.requestID) return;
+                devAdbHelperSetStatus('adbHelperPairStatus', result.message, result.success ? 'ok' : 'err');
+                if (result.connected) {
+                    document.getElementById('adbHelperPairCode').value = '';
+                    await devAdbHelperAfterConnected(result.connectAddress, result.message);
+                } else if (result.paired) {
+                    document.getElementById('adbHelperPairCode').value = '';
+                    devAppendOutput(result.message, 'info');
+                }
+            } catch (error) {
+                if (requestID === devAdbHelper.requestID) {
+                    devAdbHelperSetStatus('adbHelperPairStatus', '配对失败：' + error, 'err');
+                }
+            } finally {
+                if (requestID === devAdbHelper.requestID) {
+                    devAdbHelper.mode = '';
+                    devAdbHelper.stopping = false;
+                    devAdbHelperSyncControls();
                 }
             }
         }
@@ -4180,10 +4934,16 @@
         function devSyncInstallTargetState() {
             const hint = document.getElementById('devInstallHint');
             const button = document.getElementById('devInstallBtn');
+            const cancelButton = document.getElementById('devCancelInstallBtn');
             document.getElementById('devSelectApksBtn').disabled = devInstallBusy;
+            if (cancelButton) {
+                cancelButton.style.display = devInstallBusy ? '' : 'none';
+                cancelButton.disabled = !devInstallBusy || devInstallCanceling;
+                cancelButton.textContent = devInstallCanceling ? '正在取消...' : '取消安装';
+            }
             if (devInstallBusy) {
                 button.disabled = true;
-                button.textContent = '安装中...';
+                button.textContent = devInstallCanceling ? '正在取消...' : '安装中...';
                 return;
             }
             if (globalDevices.length === 0) {
@@ -4200,6 +4960,34 @@
             }
             hint.textContent = `当前有 ${globalDevices.length} 台设备，请在“已连接设备”中勾选一个或多个安装目标。`;
             button.textContent = '安装到选中设备';
+        }
+
+        async function devCancelInstall() {
+            if (!devInstallBusy || devInstallCanceling) return;
+            devInstallCanceling = true;
+            devSyncInstallTargetState();
+            const statusEl = document.getElementById('devInstallStatus');
+            statusEl.textContent = '正在取消 APK 安装并清理临时资源...';
+            devAppendOutput('已请求取消 APK 安装，等待当前步骤安全退出...', 'info');
+            try {
+                if (typeof window.go?.main?.App?.CancelInstallApk === 'function') {
+                    const r = await window.go.main.App.CancelInstallApk();
+                    if (r && r.message) {
+                        devAppendOutput(r.message, r.success ? 'info' : 'error');
+                    }
+                }
+            } catch (e) {
+                devAppendOutput(`发送取消安装请求异常 - ${e}`, 'error');
+            }
+        }
+
+        function devInstallProgressStageKey(message) {
+            const text = String(message || '');
+            if (text.startsWith('正在直接流式传输：')) return 'stream-transfer';
+            if (text.startsWith('正在直接流式安装：')) return 'stream-legacy';
+            if (text.startsWith('正在临时传输 APK：')) return 'push-transfer';
+            if (text.startsWith('正在提交设备安装：')) return 'commit-wait';
+            return '';
         }
 
         function devGetInstallTargets() {
@@ -4226,16 +5014,26 @@
             const apks = [...devSelectedApks];
             const statusEl = document.getElementById('devInstallStatus');
             devInstallBusy = true;
+            devInstallCanceling = false;
+            devInstallProgressLine = null;
+            devInstallProgressKey = '';
             devSyncInstallTargetState();
             devRenderApkList();
             const total = selected.length * apks.length;
             let done = 0;
             let successCount = 0;
+            let canceled = false;
             try {
-                for (const serial of selected) {
+                outer: for (const serial of selected) {
                     for (const apk of apks) {
+                        if (devInstallCanceling) {
+                            canceled = true;
+                            break outer;
+                        }
                         const apkName = apk.split(/[/\\]/).pop();
                         devInstallActive = {serial, apkFile: apkName, index: done + 1, total};
+                        devInstallProgressLine = null;
+                        devInstallProgressKey = '';
                         statusEl.textContent = `正在安装 ${apkName} 到 ${serial}... (${done + 1}/${total})`;
                         devAppendOutput(`安装 ${apkName} 到 ${serial}...`, 'info');
                         try {
@@ -4243,19 +5041,34 @@
                             if (r.success) {
                                 devAppendOutput(`${serial}: ${apkName} ${r.message || '安装成功'}`, 'success');
                                 successCount++;
+                            } else if (r.canceled || devInstallCanceling) {
+                                devAppendOutput(`${serial}: ${apkName} 已取消安装 - ${r.message}`, 'info');
+                                canceled = true;
+                                break outer;
                             } else {
                                 devAppendOutput(`${serial}: ${apkName} 安装失败 - ${r.message}`, 'error');
                             }
                         } catch (e) {
                             devAppendOutput(`${serial}: ${apkName} 安装异常 - ${e}`, 'error');
+                            if (devInstallCanceling) {
+                                canceled = true;
+                                break outer;
+                            }
                         }
                         done++;
                     }
                 }
-                statusEl.textContent = `安装完成：${successCount}/${total} 成功`;
+                if (canceled) {
+                    statusEl.textContent = `安装已取消：已完成 ${successCount}/${total}`;
+                } else {
+                    statusEl.textContent = `安装完成：${successCount}/${total} 成功`;
+                }
             } finally {
                 devInstallActive = null;
                 devInstallBusy = false;
+                devInstallCanceling = false;
+                devInstallProgressLine = null;
+                devInstallProgressKey = '';
                 devSyncInstallTargetState();
                 devRenderApkList();
             }
@@ -4263,6 +5076,8 @@
 
         // 设备管理输出控制台
         function devAppendOutput(message, type) {
+            devInstallProgressLine = null;
+            devInstallProgressKey = '';
             const outputConsole = document.getElementById('devOutput');
             outputConsole.classList.add('active');
             const line = document.createElement('div');
@@ -4272,7 +5087,13 @@
             else if (type === 'info') line.classList.add('info');
             line.textContent = '[' + perfFormatTime(Date.now()) + '] ' + message;
             outputConsole.appendChild(line);
+            if (outputConsole.children && outputConsole.removeChild) {
+                while (outputConsole.children.length > 500 && outputConsole.firstChild) {
+                    outputConsole.removeChild(outputConsole.firstChild);
+                }
+            }
             outputConsole.scrollTop = outputConsole.scrollHeight;
+            return line;
         }
 
         // ===== 启动时间测试相关 =====
@@ -4752,6 +5573,9 @@
         let perfOverallRunning = false;
         let perfOverallStopping = false;
         let perfOverallLastResultDir = '';
+        let perfCompleteSources = [];
+        let perfCompleteBusy = false;
+        let perfCompleteResultDir = '';
 
         const perfOverallDefaultScenarios = [
             ['AI聊天', 116, 122],
@@ -5605,6 +6429,7 @@
             if (result.resultDir) {
                 perfOverallLastResultDir = result.resultDir;
                 document.getElementById('perfOverallOpenBtn').disabled = false;
+                perfRememberCompleteSource(result);
             }
 
             const resultPanel = document.getElementById('perfOverallResult');
@@ -5653,6 +6478,101 @@
                 await window.go.main.App.OpenDirectory(perfOverallLastResultDir);
             } catch (error) {
                 perfOverallAppendOutput('打开结果目录失败: ' + error, 'error');
+            }
+        }
+
+        function perfRememberCompleteSource(result) {
+            if (!result.resultDir || !result.protocol?.package) return;
+            const previous = perfCompleteSources.find(source => source.resultDir === result.resultDir);
+            const source = {
+                resultDir: result.resultDir,
+                package: result.protocol.package,
+                createdAt: result.protocol.createdAt || '',
+                devices: Array.from(new Set([...(result.protocol.devices || []), ...(result.results || []).map(device => device.serial)])),
+                selected: previous ? previous.selected : true
+            };
+            if (previous) Object.assign(previous, source);
+            else perfCompleteSources.push(source);
+            perfRenderCompleteSources();
+        }
+
+        function perfRenderCompleteSources() {
+            const container = document.getElementById('perfCompleteSources');
+            if (!container) return;
+            container.replaceChildren();
+            perfCompleteSources.forEach(source => {
+                const label = document.createElement('label');
+                label.className = 'perf-complete-source';
+                const input = document.createElement('input');
+                input.type = 'checkbox';
+                input.checked = source.selected;
+                input.disabled = perfCompleteBusy;
+                input.addEventListener('change', () => {
+                    source.selected = input.checked;
+                    perfSyncCompleteReportState();
+                });
+                const text = document.createElement('span');
+                text.textContent = [source.createdAt, source.package, source.devices.join('、')].filter(Boolean).join(' · ');
+                label.append(input, text);
+                container.appendChild(label);
+            });
+            perfSyncCompleteReportState();
+        }
+
+        function perfSyncCompleteReportState() {
+            const button = document.getElementById('perfCompleteGenerateBtn');
+            if (!button) return;
+            const startupCount = perfReportResultDirs().length;
+            const performanceCount = perfCompleteSources.filter(source => source.selected).length;
+            const running = perfOverallRunning || perfBatchRunning || perfTimerRunning || !!perfTimerAction || perfVerifyRunning;
+            button.disabled = perfCompleteBusy || running || startupCount + performanceCount === 0;
+            button.textContent = perfCompleteBusy ? '正在生成...' : '生成完整 Markdown 报告';
+            document.getElementById('perfCompleteSelection').textContent = '已选启动记录 ' + startupCount + ' 条 · 综合性能 ' + performanceCount + ' 批';
+            document.getElementById('perfCompleteTitle').disabled = perfCompleteBusy;
+            document.getElementById('perfCompleteThreshold').disabled = perfCompleteBusy;
+            document.querySelectorAll('#perfCompleteSources input').forEach(input => { input.disabled = perfCompleteBusy; });
+        }
+
+        async function perfGenerateCompleteReport() {
+            if (perfCompleteBusy || perfOverallRunning || perfBatchRunning || perfTimerRunning || perfTimerAction || perfVerifyRunning) return;
+            const startupResultDirs = perfReportResultDirs();
+            const performanceResultDirs = perfCompleteSources.filter(source => source.selected).map(source => source.resultDir);
+            if (startupResultDirs.length + performanceResultDirs.length === 0) return;
+            const status = document.getElementById('perfCompleteStatus');
+            const threshold = Number(document.getElementById('perfCompleteThreshold').value);
+            if (!Number.isFinite(threshold) || threshold <= 0 || threshold > 3600000) {
+                status.textContent = '完整加载建议值必须大于 0 且不超过 3600000 ms';
+                return;
+            }
+            const request = {
+                title: document.getElementById('perfCompleteTitle').value.trim(),
+                startupThresholdMs: threshold,
+                startupResultDirs,
+                performanceResultDirs
+            };
+            perfCompleteBusy = true;
+            perfSyncCompleteReportState();
+            status.textContent = '正在汇总所选结果...';
+            try {
+                const result = await window.go.main.App.GenerateCompletePerformanceReport(request);
+                if (!result?.success) throw new Error(result?.message || '报告生成失败');
+                perfCompleteResultDir = result.resultDir;
+                document.getElementById('perfCompleteOpenBtn').disabled = false;
+                status.textContent = '已生成：' + result.reportFile;
+            } catch (error) {
+                status.textContent = '生成完整报告失败：' + (error.message || String(error));
+            } finally {
+                perfCompleteBusy = false;
+                perfSyncCompleteReportState();
+            }
+        }
+
+        async function perfOpenCompleteReport() {
+            if (!perfCompleteResultDir) return;
+            try {
+                await window.go.main.App.OpenDirectory(perfCompleteResultDir);
+            } catch (error) {
+                document.getElementById('perfCompleteStatus').textContent = '打开报告目录失败：' + (error.message || String(error));
             }
         }
 
@@ -5732,6 +6652,7 @@
         }
 
         function perfSyncTimerControl() {
+            perfSyncCompleteReportState();
             const button = document.getElementById('perfTimerToggleBtn');
             const commandName = document.getElementById('perfTimerCommandName');
             const commandDesc = document.getElementById('perfTimerCommandDesc');
@@ -6195,6 +7116,7 @@
         }
 
         function perfSyncAggregateReportState() {
+            perfSyncCompleteReportState();
             document.getElementById('perfAggregateReportBtn').disabled = perfReportResultDirs().length === 0;
             const count = document.getElementById('perfOverallStartupCount');
             if (count) count.textContent = String(perfReportResultDirs().length);
@@ -6426,6 +7348,7 @@
             const value = document.getElementById('updateDownloadProgressValue');
             const downloaded = Math.max(0, Number(data.downloaded) || 0);
             const total = Math.max(0, Number(data.total) || 0);
+            const resumedPrefix = data.resumed ? '断点续传 · ' : '';
 
             container.hidden = false;
             container.classList.remove('failed');
@@ -6437,7 +7360,7 @@
                 percent = Math.max(0, Math.min(100, percent));
                 container.classList.remove('indeterminate');
                 inner.style.width = percent.toFixed(2) + '%';
-                label.textContent = formatUpdateBytes(downloaded) + ' / ' + formatUpdateBytes(total);
+                label.textContent = resumedPrefix + formatUpdateBytes(downloaded) + ' / ' + formatUpdateBytes(total);
                 value.textContent = percent.toFixed(percent >= 10 ? 0 : 1) + '%';
                 track.setAttribute('aria-valuenow', percent.toFixed(1));
                 return;
@@ -6445,7 +7368,7 @@
 
             container.classList.add('indeterminate');
             inner.style.width = '';
-            label.textContent = downloaded > 0 ? '已下载 ' + formatUpdateBytes(downloaded) : '正在连接下载服务器...';
+            label.textContent = downloaded > 0 ? resumedPrefix + '已下载 ' + formatUpdateBytes(downloaded) : '正在连接下载服务器...';
             value.textContent = '下载中';
             track.removeAttribute('aria-valuenow');
         }
@@ -6556,6 +7479,7 @@
         }
 
         function useUpdateManifestUrl(url) {
+            if (updateDownloading) return;
             document.getElementById('updateManifestUrl').value = url;
             updateHistoryEntries = [];
             updateHistoryLoadedUrl = '';
@@ -6678,7 +7602,45 @@
             }
         }
 
+        function updateDownloadButtonLabel(info) {
+            if (info && Number(info.resumableBytes) > 0) {
+                return '继续下载更新包';
+            }
+            return info && info.hasUpdate ? '下载更新包' : '重新下载当前版本';
+        }
+
+        function setUpdateDownloadControlsBusy(busy) {
+            const checkBtn = document.getElementById('checkUpdateBtn');
+            const manifestInput = document.getElementById('updateManifestUrl');
+            const cancelBtn = document.getElementById('cancelUpdateDownloadBtn');
+            if (checkBtn) checkBtn.disabled = busy;
+            if (manifestInput) manifestInput.disabled = busy;
+            if (cancelBtn) {
+                cancelBtn.style.display = busy ? '' : 'none';
+                cancelBtn.disabled = !busy;
+                cancelBtn.textContent = '暂停下载';
+            }
+        }
+
+        async function cancelUpdateDownload() {
+            if (!updateDownloading) return;
+            const cancelBtn = document.getElementById('cancelUpdateDownloadBtn');
+            if (cancelBtn) {
+                cancelBtn.disabled = true;
+                cancelBtn.textContent = '正在暂停...';
+            }
+            document.getElementById('updateStatus').textContent = '正在暂停下载并保存已下载进度...';
+            try {
+                if (typeof window.go?.main?.App?.CancelUpdateDownload === 'function') {
+                    await window.go.main.App.CancelUpdateDownload();
+                }
+            } catch (e) {
+                document.getElementById('updateStatus').textContent = '暂停下载失败: ' + e;
+            }
+        }
+
         async function checkUpdate() {
+            if (updateDownloading) return;
             const btn = document.getElementById('checkUpdateBtn');
             const downloadBtn = document.getElementById('downloadUpdateBtn');
             const status = document.getElementById('updateStatus');
@@ -6716,20 +7678,35 @@
                 if (!result.hasUpdate && result.url) {
                     lines.push('如需重新获取当前版本，可直接下载更新包。');
                 }
+                if (Number(result.resumableBytes) > 0) {
+                    const cachedText = Number(result.resumableTotal) > 0
+                        ? formatUpdateBytes(result.resumableBytes) + ' / ' + formatUpdateBytes(result.resumableTotal)
+                        : formatUpdateBytes(result.resumableBytes);
+                    lines.push('检测到未完成下载缓存（' + cachedText + '），点击将继续断点续传。');
+                    renderUpdateDownloadProgress({
+                        downloaded: result.resumableBytes,
+                        total: result.resumableTotal || 0,
+                        resumed: true
+                    });
+                    document.getElementById('updateDownloadProgressLabel').textContent = '已缓存 ' + cachedText + '，点击继续断点续传';
+                }
                 status.textContent = lines.join('\n');
                 if (result.url) {
                     pendingUpdate = result;
                     downloadBtn.disabled = false;
-                    downloadBtn.textContent = result.hasUpdate ? '下载更新包' : '重新下载当前版本';
+                    downloadBtn.textContent = updateDownloadButtonLabel(result);
                 }
             } catch (e) {
                 status.textContent = '检查更新失败: ' + e;
             } finally {
-                btn.disabled = false;
+                if (!updateDownloading) {
+                    btn.disabled = false;
+                }
             }
         }
 
         async function downloadUpdate() {
+            if (updateDownloading) return;
             if (!pendingUpdate || !pendingUpdate.url) {
                 alert('请先检查更新');
                 return;
@@ -6737,24 +7714,60 @@
             const btn = document.getElementById('downloadUpdateBtn');
             const openBtn = document.getElementById('openUpdateDirBtn');
             const status = document.getElementById('updateStatus');
+            const resumeStart = Number(pendingUpdate.resumableBytes) || 0;
+            const resumeTotal = Number(pendingUpdate.resumableTotal) || 0;
+            updateDownloading = true;
+            setUpdateDownloadControlsBusy(true);
             btn.disabled = true;
-            btn.textContent = '下载中...';
-            renderUpdateDownloadProgress();
-            status.textContent = '正在下载更新包...';
+            btn.textContent = resumeStart > 0 ? '续传中...' : '下载中...';
+            renderUpdateDownloadProgress({ downloaded: resumeStart, total: resumeTotal, resumed: resumeStart > 0 });
+            status.textContent = resumeStart > 0 ? '正在断点续传更新包...' : '正在下载更新包...';
             let downloadCompleted = false;
             try {
                 const result = await window.go.main.App.DownloadUpdate(pendingUpdate.url, pendingUpdate.sha256 || '');
                 if (!result.success) {
-                    status.textContent = '下载更新包失败: ' + result.message;
-                    finishUpdateDownloadProgress(false, '下载失败: ' + result.message);
+                    if (result.dir) {
+                        downloadedUpdateDir = result.dir;
+                        openBtn.disabled = false;
+                    }
+                    if (result.resumable && Number(result.downloaded) > 0) {
+                        pendingUpdate.resumableBytes = Number(result.downloaded);
+                        pendingUpdate.resumableTotal = Number(result.total) || 0;
+                        renderUpdateDownloadProgress({
+                            downloaded: pendingUpdate.resumableBytes,
+                            total: pendingUpdate.resumableTotal,
+                            resumed: true
+                        });
+                        const progressLabel = document.getElementById('updateDownloadProgressLabel');
+                        const progressValue = document.getElementById('updateDownloadProgressValue');
+                        const container = document.getElementById('updateDownloadProgress');
+                        if (result.canceled) {
+                            status.textContent = result.message;
+                            progressLabel.textContent = '已暂停 · ' + formatUpdateBytes(pendingUpdate.resumableBytes) + (pendingUpdate.resumableTotal > 0 ? ' / ' + formatUpdateBytes(pendingUpdate.resumableTotal) : '');
+                            progressValue.textContent = '已暂停';
+                            container.classList.remove('failed');
+                        } else {
+                            status.textContent = '下载更新包中断: ' + result.message;
+                            progressLabel.textContent = '已保留进度 · ' + formatUpdateBytes(pendingUpdate.resumableBytes) + (pendingUpdate.resumableTotal > 0 ? ' / ' + formatUpdateBytes(pendingUpdate.resumableTotal) : '');
+                            progressValue.textContent = '可续传';
+                            container.classList.add('failed');
+                        }
+                    } else {
+                        pendingUpdate.resumableBytes = 0;
+                        pendingUpdate.resumableTotal = 0;
+                        status.textContent = (result.canceled ? '' : '下载更新包失败: ') + result.message;
+                        finishUpdateDownloadProgress(false, (result.canceled ? '' : '下载失败: ') + result.message);
+                    }
                     btn.disabled = false;
-                    btn.textContent = pendingUpdate.hasUpdate ? '下载更新包' : '重新下载当前版本';
+                    btn.textContent = updateDownloadButtonLabel(pendingUpdate);
                     return;
                 }
                 downloadCompleted = true;
+                pendingUpdate.resumableBytes = 0;
+                pendingUpdate.resumableTotal = 0;
                 downloadedUpdateDir = result.dir;
                 openBtn.disabled = false;
-                finishUpdateDownloadProgress(true, '更新包下载完成 · ' + formatUpdateBytes(result.size));
+                finishUpdateDownloadProgress(true, (result.resumed ? '断点续传完成 · ' : '更新包下载完成 · ') + formatUpdateBytes(result.size));
                 btn.textContent = '正在安装并重启...';
                 const downloadLines = [
                     result.message,
@@ -6779,7 +7792,10 @@
                 status.textContent = phase + e;
                 finishUpdateDownloadProgress(false, downloadCompleted ? '下载完成，但自动安装启动失败' : '下载失败: ' + e);
                 btn.disabled = false;
-                btn.textContent = pendingUpdate.hasUpdate ? '重新下载更新包' : '重新下载当前版本';
+                btn.textContent = updateDownloadButtonLabel(pendingUpdate);
+            } finally {
+                updateDownloading = false;
+                setUpdateDownloadControlsBusy(false);
             }
         }
 
@@ -6907,11 +7923,33 @@
             window.runtime.EventsOn('lan-connect-progress', (data) => {
                 if (data.requestID === devLAN.requestID && devLAN.mode === 'connect') devLANConnectItem(data.item);
             });
+            window.runtime.EventsOn('adb-helper-progress', (data) => {
+                if (!data || data.requestID !== devAdbHelper.requestID || devAdbHelper.mode !== 'wait') return;
+                const p = data.progress || {};
+                const bar = document.getElementById('adbHelperWaitProgress');
+                if (bar && p.timeoutSec) {
+                    bar.max = Math.max(1, Number(p.timeoutSec));
+                    bar.value = Math.min(bar.max, Math.max(0, Number(p.elapsedSec) || 0));
+                }
+                if (!devAdbHelper.stopping && p.message) {
+                    devAdbHelperSetStatus('adbHelperWaitStatus', p.message, p.phase === 'connected' ? 'ok' : 'info');
+                }
+            });
             window.runtime.EventsOn('apk-install-progress', (data) => {
                 const active = devInstallActive;
                 if (!devInstallBusy || !active || data.serial !== active.serial || data.apkFile !== active.apkFile) return;
                 document.getElementById('devInstallStatus').textContent = `${data.serial}: ${data.message} (${active.index}/${active.total})`;
-                devAppendOutput(`${data.serial}: ${data.message}`, 'info');
+                const stageKey = devInstallProgressStageKey(data.message);
+                const lineText = `${data.serial}: ${data.message}`;
+                if (stageKey && devInstallProgressLine && devInstallProgressKey === stageKey) {
+                    devInstallProgressLine.textContent = '[' + perfFormatTime(Date.now()) + '] ' + lineText;
+                    const outputConsole = document.getElementById('devOutput');
+                    outputConsole.scrollTop = outputConsole.scrollHeight;
+                    return;
+                }
+                const line = devAppendOutput(lineText, 'info');
+                devInstallProgressLine = stageKey ? line : null;
+                devInstallProgressKey = stageKey;
             });
             window.runtime.EventsOn('generate-output', (data) => {
                 const statusText = document.getElementById('statusText');
@@ -7434,9 +8472,22 @@
                     closeAppDialog();
                 }
             });
+            document.getElementById('adbHelperDialog').addEventListener('click', (event) => {
+                if (event.target.id === 'adbHelperDialog') {
+                    devAdbHelperClose();
+                }
+            });
             document.addEventListener('keydown', (event) => {
                 if (event.key === 'Escape' && document.getElementById('appDialog').classList.contains('active')) {
                     closeAppDialog();
+                } else if (devAdbHelper.visible) {
+                    if (event.key === 'Escape') { event.preventDefault(); devAdbHelperClose(); }
+                    if (event.key === 'Tab') {
+                        const focusable = [...document.querySelectorAll('#adbHelperDialog button:not(:disabled):not([hidden]), #adbHelperDialog input:not(:disabled), #adbHelperDialog select:not(:disabled)')].filter(el => el.offsetParent !== null);
+                        const first = focusable[0], last = focusable[focusable.length - 1];
+                        if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus(); }
+                        else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus(); }
+                    }
                 } else if (devLAN.visible) {
                     if (event.key === 'Escape') { event.preventDefault(); devLANClose(); }
                     if (event.key === 'Tab') {
