@@ -100,6 +100,8 @@ type App struct {
 	installMu                  sync.Mutex
 	installCancel              context.CancelFunc
 	installSeq                 uint64
+	logcatMu                   sync.RWMutex
+	lastLogcat                 *cachedLogcatSnapshot
 }
 
 // NewApp 创建新的 App 实例
@@ -1351,29 +1353,47 @@ type AdbCommandResult struct {
 
 // LogcatQueryOptions logcat 查询选项。
 type LogcatQueryOptions struct {
-	PackageName string   `json:"packageName"`
-	Keyword     string   `json:"keyword"`
-	Lines       int      `json:"lines"`
-	Buffers     []string `json:"buffers"`
-	MinLevel    string   `json:"minLevel"`
-	UsePid      bool     `json:"usePid"`
-	SaveToFile  bool     `json:"saveToFile"`
+	PackageName    string   `json:"packageName"`
+	Keyword        string   `json:"keyword"`
+	ExcludeKeyword string   `json:"excludeKeyword"`
+	ContextBefore  int      `json:"contextBefore"`
+	ContextAfter   int      `json:"contextAfter"`
+	Lines          int      `json:"lines"`
+	Buffers        []string `json:"buffers"`
+	MinLevel       string   `json:"minLevel"`
+	UsePid         bool     `json:"usePid"`
+	SaveToFile     bool     `json:"saveToFile"`
 }
 
 // LogcatQueryResult logcat 查询结果。
 type LogcatQueryResult struct {
-	Success      bool   `json:"success"`
-	Message      string `json:"message"`
-	Command      string `json:"command"`
-	Output       string `json:"output"`
-	FilePath     string `json:"filePath"`
-	Dir          string `json:"dir"`
-	Serial       string `json:"serial"`
-	PackageName  string `json:"packageName"`
-	Pid          string `json:"pid"`
-	UsedPid      bool   `json:"usedPid"`
-	TotalLines   int    `json:"totalLines"`
-	MatchedLines int    `json:"matchedLines"`
+	Success        bool             `json:"success"`
+	Message        string           `json:"message"`
+	Command        string           `json:"command"`
+	Output         string           `json:"output"`
+	RawOutput      string           `json:"rawOutput,omitempty"`
+	FilePath       string           `json:"filePath"`
+	Dir            string           `json:"dir"`
+	Serial         string           `json:"serial"`
+	PackageName    string           `json:"packageName"`
+	Pid            string           `json:"pid"`
+	UsedPid        bool             `json:"usedPid"`
+	RequestedLines int              `json:"requestedLines,omitempty"`
+	EffectiveLines int              `json:"effectiveLines,omitempty"`
+	LinesClamped   bool             `json:"linesClamped,omitempty"`
+	TotalLines     int              `json:"totalLines"`
+	MatchedLines   int              `json:"matchedLines"`
+	DisplayedLines int              `json:"displayedLines"`
+	ExcludedLines  int              `json:"excludedLines"`
+	PreviewLines   int              `json:"previewLines,omitempty"`
+	Truncated      bool             `json:"truncated,omitempty"`
+	PreviewStartNo int              `json:"previewStartNo,omitempty"`
+	HasCachedRaw   bool             `json:"hasCachedRaw,omitempty"`
+	TopTags        []LogcatTagCount `json:"topTags,omitempty"`
+	Keyword        string           `json:"keyword,omitempty"`
+	ExcludeKeyword string           `json:"excludeKeyword,omitempty"`
+	ContextBefore  int              `json:"contextBefore,omitempty"`
+	ContextAfter   int              `json:"contextAfter,omitempty"`
 }
 
 // HeartbeatPopupAnalysisOptions 心跳和弹窗日志分析选项。
@@ -1597,16 +1617,25 @@ func primaryAdbCommand(args []string) string {
 	return ""
 }
 
-// QueryLogcat 查询设备 logcat，可按包名 PID、包名文本和关键字过滤。
+// QueryLogcat 查询设备 logcat，可按包名 PID、包名文本、包含关键字（含前后上下文行）和排除关键字过滤。
 func (a *App) QueryLogcat(serial string, opts LogcatQueryOptions) LogcatQueryResult {
 	resolvedSerial, err := a.resolveAdbDevice(serial)
 	if err != nil {
 		return LogcatQueryResult{Success: false, Message: err.Error()}
 	}
 
+	requestedLines := opts.Lines
+	effectiveLines, linesClamped := normalizeLogcatLinesWithClamp(opts.Lines)
+	if requestedLines <= 0 {
+		requestedLines = effectiveLines
+	}
+
 	opts.PackageName = strings.TrimSpace(opts.PackageName)
 	opts.Keyword = strings.TrimSpace(opts.Keyword)
-	opts.Lines = normalizeLogcatLines(opts.Lines)
+	opts.ExcludeKeyword = strings.TrimSpace(opts.ExcludeKeyword)
+	opts.ContextBefore = normalizeLogcatContextLines(opts.ContextBefore)
+	opts.ContextAfter = normalizeLogcatContextLines(opts.ContextAfter)
+	opts.Lines = effectiveLines
 	opts.Buffers = normalizeLogcatBuffers(opts.Buffers)
 	opts.MinLevel = normalizeLogcatLevel(opts.MinLevel)
 
@@ -1621,53 +1650,255 @@ func (a *App) QueryLogcat(serial string, opts LogcatQueryOptions) LogcatQueryRes
 	}
 	if err != nil {
 		return LogcatQueryResult{
-			Success:     false,
-			Message:     err.Error(),
-			Command:     displayCmd,
-			Serial:      resolvedSerial,
-			PackageName: opts.PackageName,
-			Pid:         pid,
+			Success:        false,
+			Message:        err.Error(),
+			Command:        displayCmd,
+			Serial:         resolvedSerial,
+			PackageName:    opts.PackageName,
+			Pid:            pid,
+			RequestedLines: requestedLines,
+			EffectiveLines: effectiveLines,
+			LinesClamped:   linesClamped,
 		}
 	}
 
 	totalLines := countNonEmptyLines(raw)
 	requirePackageText := opts.PackageName != "" && !usedPid
-	output, matchedLines := filterLogcatOutput(raw, opts.PackageName, opts.Keyword, requirePackageText)
-	if strings.TrimSpace(output) == "" {
-		output = "(无匹配日志)"
-		matchedLines = 0
+	snapshot := &cachedLogcatSnapshot{
+		Command:        displayCmd,
+		Serial:         resolvedSerial,
+		PackageName:    opts.PackageName,
+		Pid:            pid,
+		UsedPid:        usedPid,
+		RequirePackage: requirePackageText,
+		RequestedLines: requestedLines,
+		EffectiveLines: effectiveLines,
+		LinesClamped:   linesClamped,
+		TotalLines:     totalLines,
+		RawOutput:      raw,
+	}
+	a.logcatMu.Lock()
+	a.lastLogcat = snapshot
+	a.logcatMu.Unlock()
+
+	filterOpts := logcatFilterOptions{
+		PackageName:    opts.PackageName,
+		Keyword:        opts.Keyword,
+		ExcludeKeyword: opts.ExcludeKeyword,
+		ContextBefore:  opts.ContextBefore,
+		ContextAfter:   opts.ContextAfter,
+		RequirePackage: requirePackageText,
+	}
+	filtered := filterLogcatWithOptions(raw, filterOpts)
+	fullOutput := filtered.Output
+	if strings.TrimSpace(fullOutput) == "" {
+		fullOutput = "(无匹配日志)"
 	}
 
-	result := LogcatQueryResult{
-		Success:      true,
-		Message:      "日志查询完成",
-		Command:      displayCmd,
-		Output:       output,
-		Serial:       resolvedSerial,
-		PackageName:  opts.PackageName,
-		Pid:          pid,
-		UsedPid:      usedPid,
-		TotalLines:   totalLines,
-		MatchedLines: matchedLines,
+	fullResult := LogcatQueryResult{
+		Success:        true,
+		Message:        "日志查询完成",
+		Command:        displayCmd,
+		Output:         fullOutput,
+		Serial:         resolvedSerial,
+		PackageName:    opts.PackageName,
+		Pid:            pid,
+		UsedPid:        usedPid,
+		RequestedLines: requestedLines,
+		EffectiveLines: effectiveLines,
+		LinesClamped:   linesClamped,
+		TotalLines:     totalLines,
+		MatchedLines:   filtered.MatchedLines,
+		DisplayedLines: filtered.DisplayedLines,
+		ExcludedLines:  filtered.ExcludedLines,
+		Keyword:        opts.Keyword,
+		ExcludeKeyword: opts.ExcludeKeyword,
+		ContextBefore:  opts.ContextBefore,
+		ContextAfter:   opts.ContextAfter,
 	}
 	if usedPid {
-		result.Message = fmt.Sprintf("日志查询完成，已按 PID %s 过滤", pid)
+		fullResult.Message = fmt.Sprintf("日志查询完成，已按 PID %s 过滤", pid)
+	} else if opts.PackageName != "" && opts.UsePid {
+		fullResult.Message = "日志查询完成，未获取到运行中 PID，已按包名文本过滤"
 	} else if opts.PackageName != "" {
-		result.Message = "日志查询完成，未获取到运行中 PID，已按包名文本过滤"
+		fullResult.Message = "日志查询完成，已按包名文本过滤"
+	}
+	if linesClamped {
+		fullResult.Message += fmt.Sprintf("（请求 %d 行，已按上限 %d 行查询）", requestedLines, effectiveLines)
 	}
 
 	if opts.SaveToFile {
-		filePath, dir, err := a.saveLogcatQueryResult(result)
+		filePath, dir, err := a.saveLogcatQueryResult(fullResult)
 		if err != nil {
-			result.Success = false
-			result.Message = fmt.Sprintf("日志查询完成，但保存失败: %v", err)
-			return result
+			fullResult.Success = false
+			fullResult.Message = fmt.Sprintf("日志查询完成，但保存失败: %v", err)
+			return fullResult
 		}
-		result.FilePath = filePath
-		result.Dir = dir
-		result.Message += "，已保存到文件"
+		fullResult.FilePath = filePath
+		fullResult.Dir = dir
+		fullResult.Message += fmt.Sprintf("，已保存全部 %d 行到文件", fullResult.DisplayedLines)
 	}
 
+	preview, previewLines, truncated, startNo := buildLogcatPreview(fullOutput, filtered.DisplayedLines, maxLogcatPreviewLines)
+	guiResult := fullResult
+	guiResult.Output = preview
+	guiResult.PreviewLines = previewLines
+	guiResult.Truncated = truncated
+	guiResult.PreviewStartNo = startNo
+	guiResult.HasCachedRaw = true
+	guiResult.TopTags = collectTopLogcatTags(raw, filterOpts)
+	if totalLines <= maxLogcatPreviewLines {
+		guiResult.RawOutput = raw
+	}
+	if truncated {
+		guiResult.Message += fmt.Sprintf("；页面预览最新 %d / %d 行", previewLines, filtered.DisplayedLines)
+	}
+
+	return guiResult
+}
+
+// FilterCachedLogcat 对最近一次查询缓存在后端的完整 logcat 快照执行二次筛选（不重新拉取 ADB）。
+func (a *App) FilterCachedLogcat(req LogcatFilterRequest) LogcatQueryResult {
+	a.logcatMu.RLock()
+	snapshot := a.lastLogcat
+	a.logcatMu.RUnlock()
+	if snapshot == nil {
+		return LogcatQueryResult{Success: false, Message: "暂无已查询的日志缓存，请先点击查询日志"}
+	}
+
+	keyword := strings.TrimSpace(req.Keyword)
+	excludeKeyword := strings.TrimSpace(req.ExcludeKeyword)
+	before := normalizeLogcatContextLines(req.ContextBefore)
+	after := normalizeLogcatContextLines(req.ContextAfter)
+
+	filterOpts := logcatFilterOptions{
+		PackageName:    snapshot.PackageName,
+		Keyword:        keyword,
+		ExcludeKeyword: excludeKeyword,
+		ContextBefore:  before,
+		ContextAfter:   after,
+		RequirePackage: snapshot.RequirePackage,
+	}
+	filtered := filterLogcatWithOptions(snapshot.RawOutput, filterOpts)
+	fullOutput := filtered.Output
+	if strings.TrimSpace(fullOutput) == "" {
+		fullOutput = "(无匹配日志)"
+	}
+
+	preview, previewLines, truncated, startNo := buildLogcatPreview(fullOutput, filtered.DisplayedLines, maxLogcatPreviewLines)
+	result := LogcatQueryResult{
+		Success:        true,
+		Message:        "日志筛选完成",
+		Command:        snapshot.Command,
+		Output:         preview,
+		Serial:         snapshot.Serial,
+		PackageName:    snapshot.PackageName,
+		Pid:            snapshot.Pid,
+		UsedPid:        snapshot.UsedPid,
+		RequestedLines: snapshot.RequestedLines,
+		EffectiveLines: snapshot.EffectiveLines,
+		LinesClamped:   snapshot.LinesClamped,
+		TotalLines:     snapshot.TotalLines,
+		MatchedLines:   filtered.MatchedLines,
+		DisplayedLines: filtered.DisplayedLines,
+		ExcludedLines:  filtered.ExcludedLines,
+		PreviewLines:   previewLines,
+		Truncated:      truncated,
+		PreviewStartNo: startNo,
+		HasCachedRaw:   true,
+		TopTags:        collectTopLogcatTags(snapshot.RawOutput, filterOpts),
+		Keyword:        keyword,
+		ExcludeKeyword: excludeKeyword,
+		ContextBefore:  before,
+		ContextAfter:   after,
+	}
+	if snapshot.TotalLines <= maxLogcatPreviewLines {
+		result.RawOutput = snapshot.RawOutput
+	}
+	return result
+}
+
+// SaveCachedLogcat 对后端缓存的完整 logcat 快照按当前筛选条件执行全量导出（不受前端预览行数限制）。
+func (a *App) SaveCachedLogcat(req LogcatFilterRequest) LogcatQueryResult {
+	a.logcatMu.RLock()
+	snapshot := a.lastLogcat
+	a.logcatMu.RUnlock()
+	if snapshot == nil {
+		return LogcatQueryResult{Success: false, Message: "暂无已查询的日志缓存，请先点击查询日志"}
+	}
+
+	keyword := strings.TrimSpace(req.Keyword)
+	excludeKeyword := strings.TrimSpace(req.ExcludeKeyword)
+	before := normalizeLogcatContextLines(req.ContextBefore)
+	after := normalizeLogcatContextLines(req.ContextAfter)
+
+	filtered := filterLogcatWithOptions(snapshot.RawOutput, logcatFilterOptions{
+		PackageName:    snapshot.PackageName,
+		Keyword:        keyword,
+		ExcludeKeyword: excludeKeyword,
+		ContextBefore:  before,
+		ContextAfter:   after,
+		RequirePackage: snapshot.RequirePackage,
+	})
+	if strings.TrimSpace(filtered.Output) == "" {
+		return LogcatQueryResult{Success: false, Message: "当前筛选结果为空，没有可保存的日志内容"}
+	}
+
+	fullResult := LogcatQueryResult{
+		Success:        true,
+		Command:        snapshot.Command,
+		Output:         filtered.Output,
+		Serial:         snapshot.Serial,
+		PackageName:    snapshot.PackageName,
+		Pid:            snapshot.Pid,
+		UsedPid:        snapshot.UsedPid,
+		RequestedLines: snapshot.RequestedLines,
+		EffectiveLines: snapshot.EffectiveLines,
+		LinesClamped:   snapshot.LinesClamped,
+		TotalLines:     snapshot.TotalLines,
+		MatchedLines:   filtered.MatchedLines,
+		DisplayedLines: filtered.DisplayedLines,
+		ExcludedLines:  filtered.ExcludedLines,
+		Keyword:        keyword,
+		ExcludeKeyword: excludeKeyword,
+		ContextBefore:  before,
+		ContextAfter:   after,
+	}
+	filePath, dir, err := a.saveLogcatQueryResult(fullResult)
+	if err != nil {
+		return LogcatQueryResult{Success: false, Message: fmt.Sprintf("保存日志失败: %v", err)}
+	}
+	fullResult.FilePath = filePath
+	fullResult.Dir = dir
+	fullResult.Output = ""
+	fullResult.Message = fmt.Sprintf("当前筛选日志（共 %d 行）已保存到 %s", filtered.DisplayedLines, filePath)
+	return fullResult
+}
+
+// SaveLogcatResult 保存当前筛选后的 logcat 日志到 output/logcat。
+func (a *App) SaveLogcatResult(result LogcatQueryResult) LogcatQueryResult {
+	result.PackageName = strings.TrimSpace(result.PackageName)
+	result.Keyword = strings.TrimSpace(result.Keyword)
+	result.ExcludeKeyword = strings.TrimSpace(result.ExcludeKeyword)
+	result.ContextBefore = normalizeLogcatContextLines(result.ContextBefore)
+	result.ContextAfter = normalizeLogcatContextLines(result.ContextAfter)
+
+	if strings.TrimSpace(result.Output) == "" {
+		result.Success = false
+		result.Message = "没有可保存的日志内容"
+		return result
+	}
+
+	filePath, dir, err := a.saveLogcatQueryResult(result)
+	if err != nil {
+		result.Success = false
+		result.Message = fmt.Sprintf("保存日志失败: %v", err)
+		return result
+	}
+	result.Success = true
+	result.FilePath = filePath
+	result.Dir = dir
+	result.Message = "当前筛选日志已保存到 " + filePath
 	return result
 }
 
@@ -1703,6 +1934,9 @@ func (a *App) ClearDeviceLogcat(serial string, buffers []string) AdbCommandResul
 			fallbackOutput, fallbackErr := fallbackCmd.CombinedOutput()
 			fallbackOut := strings.TrimSpace(string(fallbackOutput))
 			if fallbackErr == nil {
+				a.logcatMu.Lock()
+				a.lastLogcat = nil
+				a.logcatMu.Unlock()
 				return AdbCommandResult{Success: true, Message: "日志已清空", Command: "adb " + strings.Join(fallbackArgs, " "), Output: emptyAsDash(fallbackOut)}
 			}
 			return AdbCommandResult{Success: false, Message: fmt.Sprintf("清空日志失败: %s %v；fallback: %s %v", outStr, err, fallbackOut, fallbackErr), Command: displayCmd, Output: outStr}
@@ -1710,6 +1944,9 @@ func (a *App) ClearDeviceLogcat(serial string, buffers []string) AdbCommandResul
 		return AdbCommandResult{Success: false, Message: fmt.Sprintf("清空日志失败: %s %v", outStr, err), Command: displayCmd, Output: outStr}
 	}
 
+	a.logcatMu.Lock()
+	a.lastLogcat = nil
+	a.logcatMu.Unlock()
 	return AdbCommandResult{Success: true, Message: "日志已清空", Command: displayCmd, Output: emptyAsDash(outStr)}
 }
 
@@ -1857,7 +2094,10 @@ func (a *App) runLogcatDump(serial string, opts LogcatQueryOptions, pid string) 
 		timeout = 30 * time.Second
 	}
 	if opts.Lines > 50000 {
-		timeout = 45 * time.Second
+		timeout = 60 * time.Second
+	}
+	if opts.Lines > 200000 {
+		timeout = 90 * time.Second
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
@@ -1919,7 +2159,33 @@ func (a *App) saveLogcatQueryResult(result LogcatQueryResult) (string, string, e
 	if result.Pid != "" {
 		fmt.Fprintf(&content, "pid: %s\n", result.Pid)
 	}
-	fmt.Fprintf(&content, "matched_lines: %d / %d\n\n", result.MatchedLines, result.TotalLines)
+	if result.EffectiveLines > 0 {
+		if result.LinesClamped && result.RequestedLines > result.EffectiveLines {
+			fmt.Fprintf(&content, "requested_lines: %d (clamped_to: %d)\n", result.RequestedLines, result.EffectiveLines)
+		} else {
+			fmt.Fprintf(&content, "requested_lines: %d\n", result.EffectiveLines)
+		}
+	}
+	if result.Keyword != "" {
+		fmt.Fprintf(&content, "keyword: %s\n", result.Keyword)
+		if result.ContextBefore > 0 || result.ContextAfter > 0 {
+			fmt.Fprintf(&content, "context: before=%d after=%d\n", result.ContextBefore, result.ContextAfter)
+		}
+	}
+	if result.ExcludeKeyword != "" {
+		fmt.Fprintf(&content, "exclude_keyword: %s\n", result.ExcludeKeyword)
+	}
+	displayedLines := result.DisplayedLines
+	if displayedLines <= 0 {
+		displayedLines = result.MatchedLines
+	}
+	if result.Keyword != "" && (result.ContextBefore > 0 || result.ContextAfter > 0) {
+		fmt.Fprintf(&content, "matched_lines: %d (displayed: %d / total: %d, excluded: %d)\n\n", result.MatchedLines, displayedLines, result.TotalLines, result.ExcludedLines)
+	} else if result.ExcludedLines > 0 {
+		fmt.Fprintf(&content, "matched_lines: %d / %d (excluded: %d)\n\n", result.MatchedLines, result.TotalLines, result.ExcludedLines)
+	} else {
+		fmt.Fprintf(&content, "matched_lines: %d / %d\n\n", result.MatchedLines, result.TotalLines)
+	}
 	content.WriteString(result.Output)
 	if !strings.HasSuffix(result.Output, "\n") {
 		content.WriteString("\n")
@@ -2210,13 +2476,8 @@ func boolStatus(ok bool) string {
 }
 
 func normalizeLogcatLines(lines int) int {
-	if lines <= 0 {
-		return 300
-	}
-	if lines > 5000 {
-		return 5000
-	}
-	return lines
+	effective, _ := normalizeLogcatLinesWithClamp(lines)
+	return effective
 }
 
 func normalizeLogcatBuffers(buffers []string) []string {
@@ -2257,35 +2518,12 @@ func normalizeLogcatLevel(level string) string {
 }
 
 func filterLogcatOutput(output, packageName, keyword string, requirePackage bool) (string, int) {
-	packageName = strings.ToLower(strings.TrimSpace(packageName))
-	keyword = strings.ToLower(strings.TrimSpace(keyword))
-	if strings.TrimSpace(output) == "" {
-		return "", 0
-	}
-	if !requirePackage && keyword == "" {
-		return strings.TrimRight(output, "\r\n"), countNonEmptyLines(output)
-	}
-
-	var b strings.Builder
-	matched := 0
-	scanner := bufio.NewScanner(strings.NewReader(output))
-	scanner.Buffer(make([]byte, 0, 64*1024), 1024*1024)
-	for scanner.Scan() {
-		line := scanner.Text()
-		lowerLine := strings.ToLower(line)
-		if requirePackage && packageName != "" && !strings.Contains(lowerLine, packageName) {
-			continue
-		}
-		if keyword != "" && !strings.Contains(lowerLine, keyword) {
-			continue
-		}
-		if matched > 0 {
-			b.WriteByte('\n')
-		}
-		b.WriteString(line)
-		matched++
-	}
-	return b.String(), matched
+	filtered := filterLogcatWithOptions(output, logcatFilterOptions{
+		PackageName:    packageName,
+		Keyword:        keyword,
+		RequirePackage: requirePackage,
+	})
+	return filtered.Output, filtered.MatchedLines
 }
 
 func countNonEmptyLines(output string) int {

@@ -457,3 +457,248 @@ test('ADB helper discovers mDNS pair endpoints and clears pairing code after pai
     assert.equal(app.element('devAdbIp').value, '192.168.1.50:41235');
     assert.equal(refreshed, 1);
 });
+
+test('logcat viewer queries with context and exclude options and re-filters locally', async () => {
+    const app = loadApp();
+    const queryCalls = [];
+    const rawLog = [
+        '12-09 14:00:00.001 D/SurfaceFlinger(10): frame 1',
+        '12-09 14:00:00.002 D/MyApp(100): prepare <request>',
+        '12-09 14:00:00.003 I/chatty(10): identical 2 lines',
+        '12-09 14:00:00.004 E/MyApp(100): FATAL EXCEPTION <boom>',
+        '12-09 14:00:00.005 D/SurfaceFlinger(10): frame 2',
+        '12-09 14:00:00.006 E/MyApp(100): at MainActivity.java:42',
+        '12-09 14:00:00.007 D/AudioFlinger(20): audio tick 1',
+        '12-09 14:00:00.008 D/AudioFlinger(20): audio tick 2',
+        '12-09 14:00:00.009 D/MyApp(100): recovered',
+        '12-09 14:00:00.010 E/MyApp(100): FATAL EXCEPTION second',
+        '12-09 14:00:00.011 D/MyApp(100): trailing line'
+    ].join('\n');
+
+    app.window.go.main.App.QueryLogcat = async (serial, opts) => {
+        queryCalls.push({ serial, opts: JSON.parse(JSON.stringify(opts)) });
+        return {
+            success: true,
+            message: '日志查询完成',
+            command: 'adb -s dev-1 logcat -d -v time -b all -t 300',
+            serial: 'dev-1',
+            packageName: opts.packageName,
+            pid: '100',
+            usedPid: true,
+            totalLines: 11,
+            matchedLines: 2,
+            displayedLines: 6,
+            excludedLines: 3,
+            keyword: opts.keyword,
+            excludeKeyword: opts.excludeKeyword,
+            contextBefore: opts.contextBefore,
+            contextAfter: opts.contextAfter,
+            output: 'filtered-by-backend',
+            rawOutput: rawLog
+        };
+    };
+
+    const rendered = { output: [], excludeChips: [], tagChips: [] };
+    app.element('devLogOutput').replaceChildren = (...nodes) => { rendered.output = nodes; };
+    app.element('devLogExcludeChips').replaceChildren = (...nodes) => { rendered.excludeChips = nodes; };
+    app.element('devLogSuggestedTags').replaceChildren = (...nodes) => { rendered.tagChips = nodes; };
+
+    app.element('devLogDevice').value = 'dev-1';
+    app.element('devLogBuffer').value = 'all';
+    app.element('devLogLines').value = '300';
+    app.element('devLogUsePid').checked = true;
+    app.element('devLogKeyword').value = 'FATAL EXCEPTION';
+    app.element('devLogExcludeKeyword').value = 'SurfaceFlinger, chatty';
+    app.element('devLogContextBefore').value = '1';
+    app.element('devLogContextAfter').value = '1';
+
+    await app.run('devQueryLogcat()');
+    assert.equal(queryCalls.length, 1);
+    assert.equal(queryCalls[0].opts.keyword, 'FATAL EXCEPTION');
+    assert.equal(queryCalls[0].opts.excludeKeyword, 'SurfaceFlinger, chatty');
+    assert.equal(queryCalls[0].opts.contextBefore, 1);
+    assert.equal(queryCalls[0].opts.contextAfter, 1);
+    assert.equal(app.element('devLogToolbar').hidden, false);
+    assert.match(app.element('devLogSummary').textContent, /命中 2 行，展示 6 行（前 1 \/ 后 1）/);
+    assert.match(app.element('devLogSummary').textContent, /已排除 3 行/);
+    assert.equal(rendered.excludeChips.length, 2);
+    assert.equal(rendered.excludeChips[0].textContent, 'SurfaceFlinger ×');
+    assert.equal(rendered.excludeChips[1].textContent, 'chatty ×');
+    // Suggested high-frequency tags should include AudioFlinger (2) and MyApp (6), not already-excluded SurfaceFlinger.
+    assert(rendered.tagChips.some(chip => chip.title && chip.title.includes('AudioFlinger')));
+    assert(!rendered.tagChips.some(chip => chip.title && chip.title.includes('SurfaceFlinger')));
+
+    const firstFiltered = JSON.parse(app.run('JSON.stringify(devCurrentFilteredLog)'));
+    assert.equal(firstFiltered.matchedLines, 2);
+    assert.equal(firstFiltered.displayedLines, 6);
+    assert.equal(firstFiltered.excludedLines, 3);
+    assert.match(firstFiltered.output, /-- 省略 2 行 --/);
+    assert.doesNotMatch(firstFiltered.output, /SurfaceFlinger|chatty/);
+
+    // Clicking a suggested tag adds it to exclude and re-filters instantly without calling QueryLogcat again.
+    app.run("devAddLogExcludeTerm('AudioFlinger')");
+    assert.equal(queryCalls.length, 1);
+    assert.equal(app.element('devLogExcludeKeyword').value, 'SurfaceFlinger, chatty, AudioFlinger');
+    const afterExcludeAudio = JSON.parse(app.run('JSON.stringify(devCurrentFilteredLog)'));
+    assert.equal(afterExcludeAudio.excludedLines, 5);
+    // Once the 2 AudioFlinger lines between groups are excluded, the two context blocks touch (0 omitted).
+    assert.doesNotMatch(afterExcludeAudio.output, /-- 省略/);
+    assert.equal(afterExcludeAudio.displayedLines, 6);
+
+    // Changing context preset updates immediately without ADB call.
+    app.run('devSetLogContext(0, 0)');
+    assert.equal(queryCalls.length, 1);
+    const exactOnly = JSON.parse(app.run('JSON.stringify(devCurrentFilteredLog)'));
+    assert.equal(exactOnly.matchedLines, 2);
+    assert.equal(exactOnly.displayedLines, 2);
+
+    // Removing one exclude chip restores only that term's lines.
+    app.run("devRemoveLogExcludeTerm('chatty')");
+    assert.equal(app.element('devLogExcludeKeyword').value, 'SurfaceFlinger, AudioFlinger');
+    assert.equal(app.run('devCurrentFilteredLog.excludedLines'), 4);
+
+    // Ensure unsafe HTML characters in logs are never injected via innerHTML.
+    assert.equal(app.element('devLogOutput').innerHTML, '');
+});
+
+test('logcat viewer saves locally filtered snapshot, resets filters, and clears cache on clear', async () => {
+    const app = loadApp();
+    const saveCalls = [];
+    app.window.go.main.App.SaveLogcatResult = async payload => {
+        saveCalls.push(JSON.parse(JSON.stringify(payload)));
+        return { success: true, filePath: 'output/logcat/logcat-filtered.txt', dir: 'output/logcat', message: '当前筛选日志已保存到 output/logcat/logcat-filtered.txt' };
+    };
+    app.window.go.main.App.ClearDeviceLogcat = async () => ({ success: true, command: 'adb -s dev-1 logcat -b all -c', output: '-', message: '日志已清空' });
+    app.context.confirm = () => true;
+
+    app.element('devLogDevice').value = 'dev-1';
+    app.element('devLogKeyword').value = 'error';
+    app.element('devLogExcludeKeyword').value = 'noise';
+    app.element('devLogContextBefore').value = '1';
+    app.element('devLogContextAfter').value = '2';
+
+    app.run(`devRenderLogcatResult({
+        success: true,
+        command: 'adb -s dev-1 logcat -d -v time -b all -t 300',
+        serial: 'dev-1',
+        packageName: 'com.example.app',
+        pid: '555',
+        usedPid: true,
+        totalLines: 5,
+        rawOutput: [
+            '12-09 14:00:00.001 D/App(555): noise line',
+            '12-09 14:00:00.002 D/App(555): ctx before',
+            '12-09 14:00:00.003 E/App(555): error happened',
+            '12-09 14:00:00.004 D/App(555): ctx after 1',
+            '12-09 14:00:00.005 D/App(555): ctx after 2'
+        ].join('\\n')
+    });`);
+
+    await app.run('devSaveCurrentLog()');
+    assert.equal(saveCalls.length, 1);
+    assert.equal(saveCalls[0].keyword, 'error');
+    assert.equal(saveCalls[0].excludeKeyword, 'noise');
+    assert.equal(saveCalls[0].contextBefore, 1);
+    assert.equal(saveCalls[0].contextAfter, 2);
+    assert.equal(saveCalls[0].matchedLines, 1);
+    assert.equal(saveCalls[0].displayedLines, 4);
+    assert.equal(saveCalls[0].excludedLines, 1);
+    assert.doesNotMatch(saveCalls[0].output, /noise line/);
+    assert.match(app.element('devLogStatus').textContent, /logcat-filtered\.txt/);
+
+    app.run('devResetLogContentFilters()');
+    assert.equal(app.element('devLogKeyword').value, '');
+    assert.equal(app.element('devLogExcludeKeyword').value, '');
+    assert.equal(app.element('devLogContextBefore').value, '0');
+    assert.equal(app.element('devLogContextAfter').value, '0');
+    assert.equal(app.run('devCurrentFilteredLog.matchedLines'), 5);
+    assert.equal(app.run('devCurrentFilteredLog.excludedLines'), 0);
+
+    await app.run('devClearLogcat()');
+    assert.equal(app.run('devLastLogcatResult'), null);
+    assert.equal(app.element('devLogToolbar').hidden, true);
+});
+
+test('logcat viewer handles 100k-line queries via backend cached filtering and full save', async () => {
+    const app = loadApp();
+    const queryCalls = [];
+    const filterCalls = [];
+    const saveCachedCalls = [];
+
+    app.window.go.main.App.QueryLogcat = async (serial, opts) => {
+        queryCalls.push({ serial, opts: JSON.parse(JSON.stringify(opts)) });
+        return {
+            success: true,
+            message: '日志查询完成，已按 PID 3800 过滤；页面预览最新 5000 / 100000 行',
+            command: 'adb -s dev-1 logcat -d -v time -b all -t 100000 --pid 3800',
+            serial: 'dev-1',
+            packageName: 'com.zjdx.neuralnexus',
+            pid: '3800',
+            usedPid: true,
+            requestedLines: 100000,
+            effectiveLines: 100000,
+            totalLines: 100000,
+            matchedLines: 100000,
+            displayedLines: 100000,
+            excludedLines: 0,
+            previewLines: 5000,
+            truncated: true,
+            previewStartNo: 95001,
+            hasCachedRaw: true,
+            topTags: [{ tag: 'OpusConverter', count: 65000 }, { tag: 'ASR', count: 34000 }],
+            output: '12-09 14:19:55.000 D/OpusConverter( 3800): encodedBytes has voice\n12-09 14:19:55.100 E/BizCore( 3800): real event'
+        };
+    };
+    app.window.go.main.App.FilterCachedLogcat = async req => {
+        filterCalls.push(JSON.parse(JSON.stringify(req)));
+        return {
+            success: true,
+            totalLines: 100000,
+            matchedLines: 1000,
+            displayedLines: 1000,
+            excludedLines: 99000,
+            previewLines: 1000,
+            truncated: false,
+            previewStartNo: 1,
+            hasCachedRaw: true,
+            topTags: [{ tag: 'BizCore', count: 1000 }],
+            output: '12-09 14:19:55.100 E/BizCore( 3800): real event'
+        };
+    };
+    app.window.go.main.App.SaveCachedLogcat = async req => {
+        saveCachedCalls.push(JSON.parse(JSON.stringify(req)));
+        return {
+            success: true,
+            filePath: 'output/logcat/logcat-full.txt',
+            dir: 'output/logcat',
+            message: '当前筛选日志（共 1000 行）已保存到 output/logcat/logcat-full.txt'
+        };
+    };
+
+    app.element('devLogDevice').value = 'dev-1';
+    app.element('devLogPackage').value = 'com.zjdx.neuralnexus';
+    app.element('devLogBuffer').value = 'all';
+    app.element('devLogUsePid').checked = true;
+    app.run('devSetLogLines(100000)');
+    assert.equal(app.element('devLogLines').value, '100000');
+
+    await app.run('devQueryLogcat()');
+    assert.equal(queryCalls.length, 1);
+    assert.equal(queryCalls[0].opts.lines, 100000);
+    assert.match(app.element('devLogSummary').textContent, /页面仅预览最新 5000 行（导出\/保存包含全部 100000 行）/);
+
+    // Excluding OpusConverter on a large snapshot delegates to FilterCachedLogcat (not QueryLogcat).
+    app.run("devAddLogExcludeTerm('OpusConverter')");
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(queryCalls.length, 1);
+    assert.equal(filterCalls.length, 1);
+    assert.equal(filterCalls[0].excludeKeyword, 'OpusConverter');
+    assert.equal(app.run('devCurrentFilteredLog.excludedLines'), 99000);
+    assert.equal(app.run('devCurrentFilteredLog.truncated'), false);
+
+    // Saving uses SaveCachedLogcat for full non-truncated export.
+    await app.run('devSaveCurrentLog()');
+    assert.equal(saveCachedCalls.length, 1);
+    assert.equal(saveCachedCalls[0].excludeKeyword, 'OpusConverter');
+    assert.match(app.element('devLogStatus').textContent, /logcat-full\.txt/);
+});

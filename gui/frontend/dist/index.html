@@ -1408,13 +1408,198 @@
 
         .dev-log-filter-grid {
             display: grid;
-            grid-template-columns: repeat(6, minmax(0, 1fr));
+            grid-template-columns: repeat(5, minmax(0, 1fr));
             gap: 6px;
         }
 
         .dev-log-filter-grid .form-group {
+            display: flex;
+            flex-direction: column;
+            justify-content: flex-end;
             min-width: 0;
             margin-bottom: 2px;
+        }
+
+        .dev-log-content-filter-grid {
+            display: grid;
+            grid-template-columns: minmax(0, 1.8fr) minmax(248px, 1.15fr) minmax(0, 2.2fr);
+            gap: 6px;
+            margin-top: 6px;
+            padding: 8px 10px;
+            border: 1px solid #e2e8f0;
+            border-radius: 6px;
+            background: #f8fafc;
+        }
+
+        .dev-log-content-filter-grid .form-group {
+            display: flex;
+            flex-direction: column;
+            justify-content: flex-end;
+            min-width: 0;
+            margin-bottom: 0;
+        }
+
+        .dev-inline-actions {
+            display: inline-flex;
+            align-items: center;
+            gap: 2px;
+            flex-wrap: wrap;
+        }
+
+        .dev-log-context-inputs {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 6px;
+        }
+
+        .form-group label.dev-log-context-item {
+            display: flex;
+            align-items: center;
+            gap: 4px;
+            min-width: 0;
+            margin: 0;
+            padding: 0 8px;
+            border: 1px solid var(--border);
+            border-radius: 6px;
+            background: #fff;
+            font-size: 12px;
+            font-weight: 500;
+            color: var(--text-muted);
+            line-height: 1;
+        }
+
+        .form-group label.dev-log-context-item span {
+            flex: 0 0 auto;
+            white-space: nowrap;
+        }
+
+        .form-group label.dev-log-context-item input {
+            flex: 1 1 auto;
+            width: 0;
+            min-width: 0;
+            border: 0;
+            border-radius: 0;
+            padding: 8px 2px;
+            text-align: center;
+            font-size: 13px;
+            background: transparent;
+            outline: none;
+            box-shadow: none;
+        }
+
+        .form-group label.dev-log-context-item input:focus {
+            border-color: transparent;
+            box-shadow: none;
+        }
+
+        .form-group label.dev-log-context-item:focus-within {
+            border-color: var(--accent-soft);
+            box-shadow: 0 0 0 3px rgba(45, 79, 149, 0.1);
+        }
+
+        .dev-log-toolbar {
+            margin-top: 8px;
+            padding: 8px 10px;
+            border: 1px solid #e2e8f0;
+            border-radius: 6px;
+            background: #f8fafc;
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+        }
+
+        .dev-log-toolbar[hidden] {
+            display: none;
+        }
+
+        .dev-log-toolbar-top {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            flex-wrap: wrap;
+        }
+
+        .dev-log-summary {
+            font-size: 12px;
+            color: #334155;
+            line-height: 1.4;
+        }
+
+        .dev-log-toolbar-actions {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            flex-wrap: wrap;
+        }
+
+        .dev-log-toolbar-actions .btn {
+            padding: 4px 10px;
+            font-size: 12px;
+            min-height: 28px;
+        }
+
+        .dev-log-chips-row {
+            display: flex;
+            align-items: flex-start;
+            gap: 6px;
+            flex-wrap: wrap;
+            font-size: 12px;
+        }
+
+        .dev-log-chips-row[hidden] {
+            display: none;
+        }
+
+        .dev-log-chips-label {
+            color: var(--text-muted);
+            line-height: 24px;
+            white-space: nowrap;
+        }
+
+        .dev-log-chips {
+            display: flex;
+            align-items: center;
+            gap: 5px;
+            flex-wrap: wrap;
+            flex: 1 1 200px;
+            min-width: 0;
+        }
+
+        .dev-log-chip {
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            padding: 2px 8px;
+            border-radius: 999px;
+            border: 1px solid #cbd5e1;
+            background: #fff;
+            color: #334155;
+            font-size: 12px;
+            line-height: 1.4;
+            cursor: pointer;
+            max-width: 100%;
+            word-break: break-all;
+        }
+
+        .dev-log-chip:hover {
+            border-color: #94a3b8;
+            background: #f1f5f9;
+        }
+
+        .dev-log-chip.active-exclude {
+            border-color: #f59e0b;
+            background: #fef3c7;
+            color: #92400e;
+        }
+
+        .dev-log-chip.active-exclude:hover {
+            background: #fde68a;
+        }
+
+        .dev-log-chip-count {
+            color: #64748b;
+            font-size: 11px;
         }
 
         .dev-log-action-row {
@@ -1502,6 +1687,77 @@
             max-height: none;
             line-height: 1.45;
             resize: vertical;
+        }
+
+        #devLogOutput .log-meta {
+            color: #8ab4f8;
+            margin: 1px 0;
+        }
+
+        #devLogOutput .log-empty {
+            color: #9ca3af;
+            padding: 8px 0;
+        }
+
+        #devLogOutput .log-entry {
+            display: flex;
+            align-items: flex-start;
+            gap: 8px;
+            padding: 1px 6px;
+            margin: 0 -6px;
+            border-left: 3px solid transparent;
+        }
+
+        #devLogOutput .log-entry.log-entry-match {
+            background: rgba(245, 158, 11, 0.16);
+            border-left-color: #f59e0b;
+        }
+
+        #devLogOutput .log-entry.log-entry-context {
+            border-left-color: #475569;
+        }
+
+        #devLogOutput .log-entry.log-level-error .log-text {
+            color: #f48771;
+        }
+
+        #devLogOutput .log-entry.log-level-warn .log-text {
+            color: #e5c07b;
+        }
+
+        #devLogOutput .log-lineno {
+            flex: 0 0 auto;
+            min-width: 34px;
+            text-align: right;
+            color: #64748b;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+
+        #devLogOutput .log-text {
+            flex: 1 1 auto;
+            min-width: 0;
+            white-space: pre-wrap;
+            word-break: break-all;
+        }
+
+        #devLogOutput mark.log-highlight {
+            background: #facc15;
+            color: #111827;
+            padding: 0 2px;
+            border-radius: 2px;
+            font-weight: 700;
+        }
+
+        #devLogOutput .log-separator {
+            margin: 6px 0;
+            padding: 2px 8px;
+            color: #93c5fd;
+            background: rgba(59, 130, 246, 0.12);
+            border-top: 1px dashed #334155;
+            border-bottom: 1px dashed #334155;
+            text-align: center;
+            font-size: 11px;
         }
 
         #devAnalysisResult {
@@ -1941,6 +2197,14 @@
                 grid-template-columns: repeat(3, minmax(0, 1fr));
             }
 
+            .dev-log-content-filter-grid {
+                grid-template-columns: repeat(2, minmax(0, 1fr));
+            }
+
+            .dev-log-content-filter-grid > .form-group:last-child {
+                grid-column: 1 / -1;
+            }
+
             .dev-log-action-row {
                 grid-template-columns: 1fr;
             }
@@ -2181,10 +2445,15 @@
             .perf-timer-actions,
             .dev-command-fields,
             .dev-log-filter-grid,
+            .dev-log-content-filter-grid,
             .dev-log-action-row,
             #templateEditor,
             #config .config-file-section {
                 grid-template-columns: 1fr;
+            }
+
+            .dev-log-content-filter-grid > .form-group:last-child {
+                grid-column: auto;
             }
 
             .dev-log-query-pane .command-list,
@@ -2821,7 +3090,7 @@
 
                 <div class="dev-log-workspace">
                 <div class="dev-log-query-pane">
-                <div class="alert alert-info" style="font-size:13px;">按包名、PID、级别和关键字查询 logcat；应用未运行时自动回退到包名过滤。</div>
+                <div class="alert alert-info" style="font-size:13px;">按包名、PID、级别和关键字查询 logcat；支持设置关键字前后上下文行数、排除不想看的日志，并可对已查询日志即时二次筛选（应用未运行时自动回退到包名过滤）。</div>
 
                 <div class="dev-log-filter-grid">
                     <div class="form-group">
@@ -2862,12 +3131,56 @@
                         </select>
                     </div>
                     <div class="form-group">
-                        <label for="devLogLines">最近行数</label>
-                        <input id="devLogLines" type="number" min="50" max="5000" step="50" value="300">
+                        <div class="dev-field-label">
+                            <label for="devLogLines">最近行数</label>
+                            <span class="dev-inline-actions">
+                                <button type="button" class="dev-inline-action" onclick="devSetLogLines(300)" title="最近 300 行">300</button>
+                                <button type="button" class="dev-inline-action" onclick="devSetLogLines(5000)" title="最近 5000 行">5千</button>
+                                <button type="button" class="dev-inline-action" onclick="devSetLogLines(50000)" title="最近 50000 行">5万</button>
+                                <button type="button" class="dev-inline-action" onclick="devSetLogLines(100000)" title="最近 100000 行">10万</button>
+                            </span>
+                        </div>
+                        <input id="devLogLines" type="number" min="1" max="500000" step="100" value="300" title="支持 1 ~ 500000 行；超过 5000 行时页面仅预览最新 5000 行，导出文件包含完整结果">
+                    </div>
+                </div>
+
+                <div class="dev-log-content-filter-grid">
+                    <div class="form-group">
+                        <div class="dev-field-label">
+                            <label for="devLogKeyword">包含关键字（可选）</label>
+                            <button type="button" class="dev-inline-action" id="devClearLogKeywordBtn" onclick="devClearLogKeyword()">清空</button>
+                        </div>
+                        <input id="devLogKeyword" placeholder="如：FATAL EXCEPTION、ActivityTaskManager、业务关键字">
                     </div>
                     <div class="form-group">
-                        <label for="devLogKeyword">关键字（可选）</label>
-                        <input id="devLogKeyword" placeholder="如：FATAL EXCEPTION、ActivityTaskManager、业务关键字">
+                        <div class="dev-field-label">
+                            <label for="devLogContextBefore">关键字前后行</label>
+                            <span class="dev-inline-actions">
+                                <button type="button" class="dev-inline-action" onclick="devSetLogContext(3, 3)" title="关键字前后各显示 3 行">±3</button>
+                                <button type="button" class="dev-inline-action" onclick="devSetLogContext(5, 5)" title="关键字前后各显示 5 行">±5</button>
+                                <button type="button" class="dev-inline-action" onclick="devSetLogContext(0, 10)" title="关键字后显示 10 行（适合看异常堆栈）">后10</button>
+                                <button type="button" class="dev-inline-action" onclick="devSetLogContext(0, 0)" title="重置前后行为 0">清零</button>
+                            </span>
+                        </div>
+                        <div class="dev-log-context-inputs">
+                            <label class="dev-log-context-item" for="devLogContextBefore">
+                                <span>前</span>
+                                <input id="devLogContextBefore" type="number" min="0" max="200" step="1" value="0" aria-label="关键字前几行">
+                                <span>行</span>
+                            </label>
+                            <label class="dev-log-context-item" for="devLogContextAfter">
+                                <span>后</span>
+                                <input id="devLogContextAfter" type="number" min="0" max="200" step="1" value="0" aria-label="关键字后几行">
+                                <span>行</span>
+                            </label>
+                        </div>
+                    </div>
+                    <div class="form-group">
+                        <div class="dev-field-label">
+                            <label for="devLogExcludeKeyword">排除关键字（不想看的日志）</label>
+                            <button type="button" class="dev-inline-action" id="devClearLogExcludeBtn" onclick="devClearLogExclude()">清空</button>
+                        </div>
+                        <input id="devLogExcludeKeyword" placeholder="多个用逗号、分号或 | 分隔，如：SurfaceFlinger, chatty, AudioFlinger">
                     </div>
                 </div>
 
@@ -2901,7 +3214,25 @@
                 </div>
 
                 <div class="status-text" id="devLogStatus"></div>
-                <div class="output-console" id="devLogOutput"></div>
+                <div class="dev-log-toolbar" id="devLogToolbar" hidden>
+                    <div class="dev-log-toolbar-top">
+                        <div class="dev-log-summary" id="devLogSummary"></div>
+                        <div class="dev-log-toolbar-actions">
+                            <button type="button" class="btn btn-secondary" id="devLogCopyBtn" onclick="devCopyFilteredLog()">复制结果</button>
+                            <button type="button" class="btn btn-secondary" id="devLogSaveCurrentBtn" onclick="devSaveCurrentLog()">保存当前筛选</button>
+                            <button type="button" class="btn btn-secondary" id="devLogResetFilterBtn" onclick="devResetLogContentFilters()">重置筛选</button>
+                        </div>
+                    </div>
+                    <div class="dev-log-chips-row" id="devLogExcludeChipsRow" hidden>
+                        <span class="dev-log-chips-label">已排除：</span>
+                        <div class="dev-log-chips" id="devLogExcludeChips"></div>
+                    </div>
+                    <div class="dev-log-chips-row" id="devLogSuggestedTagsRow" hidden>
+                        <span class="dev-log-chips-label">高频 Tag（点击排除）：</span>
+                        <div class="dev-log-chips" id="devLogSuggestedTags"></div>
+                    </div>
+                </div>
+                <div class="output-console" id="devLogOutput" tabindex="0" aria-label="设备日志输出"></div>
                 </div>
 
                 <div class="analysis-panel">
@@ -5313,13 +5644,278 @@
             }
         }
 
+        const DEV_LOG_MAX_CONTEXT = 200;
+        let devLastLogcatResult = null;
+        let devCurrentFilteredLog = null;
+        let devLogFilterTimer = null;
+        let devLogFilterSeq = 0;
+        let devLogQueryBusy = false;
+        let devLogSaveBusy = false;
+
+        function devSetLogLines(count) {
+            const el = document.getElementById('devLogLines');
+            if (el) el.value = String(count);
+        }
+
+        function devHasFilterableLogSnapshot() {
+            return Boolean(devLastLogcatResult && (typeof devLastLogcatResult.rawOutput === 'string' || devLastLogcatResult.hasCachedRaw));
+        }
+
+        function devNormalizeLogContextCount(value) {
+            const parsed = parseInt(value, 10);
+            if (!Number.isFinite(parsed) || parsed < 0) return 0;
+            return Math.min(parsed, DEV_LOG_MAX_CONTEXT);
+        }
+
+        function devParseLogExcludeTerms(raw) {
+            if (!raw || !String(raw).trim()) return [];
+            const parts = String(raw).split(/[,，;；|\r\n]+/);
+            const terms = [];
+            const seen = new Set();
+            for (const part of parts) {
+                const display = part.trim();
+                const lower = display.toLowerCase();
+                if (!lower || seen.has(lower)) continue;
+                seen.add(lower);
+                terms.push({ display, lower });
+            }
+            return terms;
+        }
+
+        function devSplitLogcatLines(raw) {
+            if (!raw) return [];
+            const trimmed = String(raw).replace(/(?:\r?\n)+$/, '');
+            if (!trimmed.trim()) return [];
+            return trimmed.split('\n').map(line => line.endsWith('\r') ? line.slice(0, -1) : line);
+        }
+
+        function devDetectLogcatLineInfo(line) {
+            const match = /^(?:\d{4}-)?\d{2}-\d{2}\s+\d{2}:\d{2}:\d{2}\.\d{3}\s+([VDIWEFS])\/([^(\r\n]+?)\s*\(\s*\d+\):/.exec(line)
+                || /^([VDIWEFS])\/([^(\r\n]+?)\s*\(\s*\d+\):/.exec(line);
+            if (!match) return null;
+            const tag = match[2].trim();
+            return { level: match[1], tag };
+        }
+
+        function devFilterLogcatRaw(raw, opts) {
+            const lines = devSplitLogcatLines(raw);
+            if (!lines.length) {
+                return {
+                    entries: [],
+                    plainText: '',
+                    matchedLines: 0,
+                    displayedLines: 0,
+                    excludedLines: 0,
+                    hasContext: false
+                };
+            }
+
+            const pkg = String(opts.packageName || '').trim().toLowerCase();
+            const keyword = String(opts.keyword || '').trim().toLowerCase();
+            const requirePkg = Boolean(opts.requirePackage && pkg);
+            const excludeTerms = devParseLogExcludeTerms(opts.excludeKeyword || '');
+            const before = devNormalizeLogContextCount(opts.contextBefore);
+            const after = devNormalizeLogContextCount(opts.contextAfter);
+
+            const kept = [];
+            let excludedLines = 0;
+            for (let idx = 0; idx < lines.length; idx++) {
+                const text = lines[idx];
+                const lower = text.toLowerCase();
+                if (excludeTerms.length && excludeTerms.some(term => lower.includes(term.lower))) {
+                    excludedLines++;
+                    continue;
+                }
+                kept.push({ lineNo: idx + 1, text, lower });
+            }
+
+            if (!kept.length) {
+                return {
+                    entries: [],
+                    plainText: '',
+                    matchedLines: 0,
+                    displayedLines: 0,
+                    excludedLines,
+                    hasContext: false
+                };
+            }
+
+            if (!keyword) {
+                if (!requirePkg) {
+                    const entries = kept.map(item => ({
+                        type: 'line',
+                        lineNo: item.lineNo,
+                        text: item.text,
+                        isMatch: false,
+                        isContext: false
+                    }));
+                    const nonEmpty = kept.reduce((acc, item) => acc + (item.text.trim() ? 1 : 0), 0);
+                    return {
+                        entries,
+                        plainText: kept.map(item => item.text).join('\n'),
+                        matchedLines: nonEmpty,
+                        displayedLines: nonEmpty,
+                        excludedLines,
+                        hasContext: false
+                    };
+                }
+
+                const matched = kept.filter(item => item.lower.includes(pkg));
+                return {
+                    entries: matched.map(item => ({
+                        type: 'line',
+                        lineNo: item.lineNo,
+                        text: item.text,
+                        isMatch: false,
+                        isContext: false
+                    })),
+                    plainText: matched.map(item => item.text).join('\n'),
+                    matchedLines: matched.length,
+                    displayedLines: matched.length,
+                    excludedLines,
+                    hasContext: false
+                };
+            }
+
+            const hits = [];
+            for (let i = 0; i < kept.length; i++) {
+                const item = kept[i];
+                if (requirePkg && !item.lower.includes(pkg)) continue;
+                if (!item.lower.includes(keyword)) continue;
+                hits.push(i);
+            }
+            if (!hits.length) {
+                return {
+                    entries: [],
+                    plainText: '',
+                    matchedLines: 0,
+                    displayedLines: 0,
+                    excludedLines,
+                    hasContext: false
+                };
+            }
+
+            if (before === 0 && after === 0) {
+                const entries = hits.map(idx => ({
+                    type: 'line',
+                    lineNo: kept[idx].lineNo,
+                    text: kept[idx].text,
+                    isMatch: true,
+                    isContext: false
+                }));
+                return {
+                    entries,
+                    plainText: hits.map(idx => kept[idx].text).join('\n'),
+                    matchedLines: hits.length,
+                    displayedLines: hits.length,
+                    excludedLines,
+                    hasContext: false
+                };
+            }
+
+            const hitSet = new Set(hits);
+            const intervals = [];
+            for (const h of hits) {
+                const start = Math.max(0, h - before);
+                const end = Math.min(kept.length - 1, h + after);
+                if (intervals.length && start <= intervals[intervals.length - 1].end + 1) {
+                    intervals[intervals.length - 1].end = Math.max(intervals[intervals.length - 1].end, end);
+                } else {
+                    intervals.push({ start, end });
+                }
+            }
+
+            const entries = [];
+            const plainLines = [];
+            let displayedLines = 0;
+            for (let g = 0; g < intervals.length; g++) {
+                const iv = intervals[g];
+                if (g > 0) {
+                    const omitted = iv.start - intervals[g - 1].end - 1;
+                    if (omitted > 0) {
+                        const sepText = '-- 省略 ' + omitted + ' 行 --';
+                        entries.push({ type: 'separator', omitted, text: sepText });
+                        plainLines.push(sepText);
+                    }
+                }
+                for (let i = iv.start; i <= iv.end; i++) {
+                    const isMatch = hitSet.has(i);
+                    entries.push({
+                        type: 'line',
+                        lineNo: kept[i].lineNo,
+                        text: kept[i].text,
+                        isMatch,
+                        isContext: !isMatch
+                    });
+                    plainLines.push(kept[i].text);
+                    displayedLines++;
+                }
+            }
+
+            return {
+                entries,
+                plainText: plainLines.join('\n'),
+                matchedLines: hits.length,
+                displayedLines,
+                excludedLines,
+                hasContext: true
+            };
+        }
+
+        function devCollectTopLogTags(raw, requirePackage, packageName, excludeTerms) {
+            const lines = devSplitLogcatLines(raw);
+            if (!lines.length) return [];
+            const pkg = String(packageName || '').trim().toLowerCase();
+            const requirePkg = Boolean(requirePackage && pkg);
+            const counts = new Map();
+            for (const line of lines) {
+                const lower = line.toLowerCase();
+                if (excludeTerms.length && excludeTerms.some(term => lower.includes(term.lower))) {
+                    continue;
+                }
+                if (requirePkg && !lower.includes(pkg)) {
+                    continue;
+                }
+                const info = devDetectLogcatLineInfo(line);
+                if (!info || !info.tag) continue;
+                const key = info.tag.toLowerCase();
+                const current = counts.get(key);
+                if (current) {
+                    current.count++;
+                } else {
+                    counts.set(key, { tag: info.tag, lower: key, count: 1 });
+                }
+            }
+            return [...counts.values()]
+                .filter(item => item.count >= 2)
+                .sort((a, b) => (b.count - a.count) || a.tag.localeCompare(b.tag))
+                .slice(0, 8);
+        }
+
+        function devGetLogContentFilterValues() {
+            const keywordEl = document.getElementById('devLogKeyword');
+            const excludeEl = document.getElementById('devLogExcludeKeyword');
+            const beforeEl = document.getElementById('devLogContextBefore');
+            const afterEl = document.getElementById('devLogContextAfter');
+            return {
+                keyword: keywordEl ? keywordEl.value.trim() : '',
+                excludeKeyword: excludeEl ? excludeEl.value.trim() : '',
+                contextBefore: devNormalizeLogContextCount(beforeEl ? beforeEl.value : 0),
+                contextAfter: devNormalizeLogContextCount(afterEl ? afterEl.value : 0)
+            };
+        }
+
         function devGetLogOptions(preset) {
             const buffer = document.getElementById('devLogBuffer').value || 'all';
             const level = document.getElementById('devLogLevel').value || '';
             const lines = parseInt(document.getElementById('devLogLines').value, 10) || 300;
+            const contentFilter = devGetLogContentFilterValues();
             const opts = {
                 packageName: document.getElementById('devLogPackage').value.trim(),
-                keyword: document.getElementById('devLogKeyword').value.trim(),
+                keyword: contentFilter.keyword,
+                excludeKeyword: contentFilter.excludeKeyword,
+                contextBefore: contentFilter.contextBefore,
+                contextAfter: contentFilter.contextAfter,
                 lines,
                 buffers: [buffer],
                 minLevel: level,
@@ -5334,6 +5930,558 @@
                 opts.usePid = false;
             }
             return opts;
+        }
+
+        function devScheduleLocalLogFilter() {
+            if (devLogFilterTimer) {
+                clearTimeout(devLogFilterTimer);
+                devLogFilterTimer = null;
+            }
+            if (!devHasFilterableLogSnapshot()) {
+                return;
+            }
+            devLogFilterTimer = setTimeout(() => {
+                devLogFilterTimer = null;
+                devApplyLocalLogFilter({ fromQuery: false });
+            }, 120);
+        }
+
+        function devSetLogContext(before, after) {
+            const beforeEl = document.getElementById('devLogContextBefore');
+            const afterEl = document.getElementById('devLogContextAfter');
+            if (beforeEl) beforeEl.value = String(devNormalizeLogContextCount(before));
+            if (afterEl) afterEl.value = String(devNormalizeLogContextCount(after));
+            if (devHasFilterableLogSnapshot()) {
+                devApplyLocalLogFilter({ fromQuery: false });
+            }
+        }
+
+        function devClearLogKeyword() {
+            const el = document.getElementById('devLogKeyword');
+            if (el) el.value = '';
+            if (devHasFilterableLogSnapshot()) {
+                devApplyLocalLogFilter({ fromQuery: false });
+            }
+        }
+
+        function devClearLogExclude() {
+            const el = document.getElementById('devLogExcludeKeyword');
+            if (el) el.value = '';
+            if (devHasFilterableLogSnapshot()) {
+                devApplyLocalLogFilter({ fromQuery: false });
+            }
+        }
+
+        function devResetLogContentFilters() {
+            const keywordEl = document.getElementById('devLogKeyword');
+            const excludeEl = document.getElementById('devLogExcludeKeyword');
+            const beforeEl = document.getElementById('devLogContextBefore');
+            const afterEl = document.getElementById('devLogContextAfter');
+            if (keywordEl) keywordEl.value = '';
+            if (excludeEl) excludeEl.value = '';
+            if (beforeEl) beforeEl.value = '0';
+            if (afterEl) afterEl.value = '0';
+            if (devHasFilterableLogSnapshot()) {
+                devApplyLocalLogFilter({ fromQuery: false });
+            }
+        }
+
+        function devAddLogExcludeTerm(term) {
+            const clean = String(term || '').trim();
+            if (!clean) return;
+            const el = document.getElementById('devLogExcludeKeyword');
+            if (!el) return;
+            const current = devParseLogExcludeTerms(el.value);
+            const lower = clean.toLowerCase();
+            if (!current.some(item => item.lower === lower)) {
+                current.push({ display: clean, lower });
+            }
+            el.value = current.map(item => item.display).join(', ');
+            if (devHasFilterableLogSnapshot()) {
+                devApplyLocalLogFilter({ fromQuery: false });
+            }
+        }
+
+        function devRemoveLogExcludeTerm(lowerTerm) {
+            const el = document.getElementById('devLogExcludeKeyword');
+            if (!el) return;
+            const next = devParseLogExcludeTerms(el.value).filter(item => item.lower !== lowerTerm);
+            el.value = next.map(item => item.display).join(', ');
+            if (devHasFilterableLogSnapshot()) {
+                devApplyLocalLogFilter({ fromQuery: false });
+            }
+        }
+
+        function devBuildHighlightedTextFragment(container, text, keyword) {
+            const lowerKeyword = String(keyword || '').trim().toLowerCase();
+            if (!lowerKeyword) {
+                container.textContent = text;
+                return;
+            }
+            const lowerText = text.toLowerCase();
+            let pos = 0;
+            let count = 0;
+            const maxHighlights = 50;
+            while (pos < text.length && count < maxHighlights) {
+                const idx = lowerText.indexOf(lowerKeyword, pos);
+                if (idx === -1) break;
+                if (idx > pos) {
+                    container.appendChild(document.createTextNode(text.slice(pos, idx)));
+                }
+                const mark = document.createElement('mark');
+                mark.className = 'log-highlight';
+                mark.textContent = text.slice(idx, idx + lowerKeyword.length);
+                container.appendChild(mark);
+                pos = idx + lowerKeyword.length;
+                count++;
+            }
+            if (pos < text.length) {
+                container.appendChild(document.createTextNode(text.slice(pos)));
+            }
+        }
+
+        function devRenderLogChips(excludeTerms, suggestedTags) {
+            const excludeRow = document.getElementById('devLogExcludeChipsRow');
+            const excludeContainer = document.getElementById('devLogExcludeChips');
+            if (excludeRow && excludeContainer) {
+                if (excludeTerms.length) {
+                    excludeRow.hidden = false;
+                    const nodes = excludeTerms.map(term => {
+                        const chip = document.createElement('button');
+                        chip.type = 'button';
+                        chip.className = 'dev-log-chip active-exclude';
+                        chip.title = '点击取消排除：' + term.display;
+                        chip.textContent = term.display + ' ×';
+                        chip.onclick = () => devRemoveLogExcludeTerm(term.lower);
+                        return chip;
+                    });
+                    excludeContainer.replaceChildren(...nodes);
+                } else {
+                    excludeRow.hidden = true;
+                    excludeContainer.replaceChildren();
+                }
+            }
+
+            const tagsRow = document.getElementById('devLogSuggestedTagsRow');
+            const tagsContainer = document.getElementById('devLogSuggestedTags');
+            if (tagsRow && tagsContainer) {
+                if (suggestedTags.length) {
+                    tagsRow.hidden = false;
+                    const nodes = suggestedTags.map(item => {
+                        const chip = document.createElement('button');
+                        chip.type = 'button';
+                        chip.className = 'dev-log-chip';
+                        chip.title = '点击排除包含 ' + item.tag + ' 的日志';
+                        const nameNode = document.createTextNode('+ ' + item.tag + ' ');
+                        const countEl = document.createElement('span');
+                        countEl.className = 'dev-log-chip-count';
+                        countEl.textContent = '(' + item.count + ')';
+                        chip.appendChild(nameNode);
+                        chip.appendChild(countEl);
+                        chip.onclick = () => devAddLogExcludeTerm(item.tag);
+                        return chip;
+                    });
+                    tagsContainer.replaceChildren(...nodes);
+                } else {
+                    tagsRow.hidden = true;
+                    tagsContainer.replaceChildren();
+                }
+            }
+        }
+
+        function devBuildEntriesFromOutputText(outputText, filter, requirePackage, packageName, startLineNo) {
+            if (!outputText || outputText === '(无匹配日志)') {
+                return [];
+            }
+            const lines = devSplitLogcatLines(outputText);
+            if (!lines.length) return [];
+            const keyword = String(filter.keyword || '').trim().toLowerCase();
+            const pkg = String(packageName || '').trim().toLowerCase();
+            const hasContext = Boolean(keyword && (filter.contextBefore > 0 || filter.contextAfter > 0));
+            let lineNo = startLineNo > 0 ? startLineNo : 1;
+            const entries = [];
+            for (const text of lines) {
+                if (text.startsWith('-- 省略 ') && text.endsWith(' 行 --')) {
+                    entries.push({ type: 'separator', text });
+                    continue;
+                }
+                const lower = text.toLowerCase();
+                const isMatch = Boolean(keyword && (!requirePackage || !pkg || lower.includes(pkg)) && lower.includes(keyword));
+                entries.push({
+                    type: 'line',
+                    lineNo: lineNo++,
+                    text,
+                    isMatch,
+                    isContext: hasContext && !isMatch
+                });
+            }
+            return entries;
+        }
+
+        function devRenderFilteredLogView(base, filter, view, opts) {
+            const excludeTerms = devParseLogExcludeTerms(filter.excludeKeyword);
+            const savedMatchesCurrent = Boolean(
+                base.filePath
+                && (opts.fromQuery || (
+                    filter.keyword === (base.savedKeyword || '')
+                    && filter.excludeKeyword === (base.savedExcludeKeyword || '')
+                    && filter.contextBefore === (base.savedContextBefore || 0)
+                    && filter.contextAfter === (base.savedContextAfter || 0)
+                ))
+            );
+
+            const plainOutput = view.plainText && view.plainText.trim() ? view.plainText : '(无匹配日志)';
+            devCurrentFilteredLog = {
+                command: base.command || '',
+                serial: base.serial || '',
+                packageName: base.packageName || '',
+                pid: base.pid || '',
+                usedPid: Boolean(base.usedPid),
+                requestedLines: base.requestedLines || 0,
+                effectiveLines: base.effectiveLines || 0,
+                linesClamped: Boolean(base.linesClamped),
+                totalLines: base.totalLines || 0,
+                matchedLines: view.matchedLines || 0,
+                displayedLines: view.displayedLines || 0,
+                excludedLines: view.excludedLines || 0,
+                previewLines: view.previewLines || view.displayedLines || 0,
+                truncated: Boolean(view.truncated),
+                filePath: savedMatchesCurrent ? base.filePath : '',
+                keyword: filter.keyword,
+                excludeKeyword: filter.excludeKeyword,
+                contextBefore: filter.contextBefore,
+                contextAfter: filter.contextAfter,
+                output: plainOutput
+            };
+
+            const toolbar = document.getElementById('devLogToolbar');
+            if (toolbar) toolbar.hidden = false;
+
+            const summaryEl = document.getElementById('devLogSummary');
+            if (summaryEl) {
+                const summaryParts = [];
+                if (base.serial) summaryParts.push('设备 ' + base.serial);
+                if (base.packageName) {
+                    summaryParts.push(base.usedPid && base.pid ? (base.packageName + ' (PID ' + base.pid + ')') : base.packageName);
+                }
+                if (base.linesClamped && base.requestedLines && base.effectiveLines) {
+                    summaryParts.push('请求 ' + base.requestedLines + ' 行（已按上限 ' + base.effectiveLines + ' 行查询）');
+                }
+                if (filter.keyword && (filter.contextBefore > 0 || filter.contextAfter > 0)) {
+                    summaryParts.push('命中 ' + view.matchedLines + ' 行，展示 ' + view.displayedLines + ' 行（前 ' + filter.contextBefore + ' / 后 ' + filter.contextAfter + '） / 共 ' + (base.totalLines || 0) + ' 行');
+                } else {
+                    summaryParts.push('匹配 ' + view.matchedLines + ' / ' + (base.totalLines || 0) + ' 行');
+                }
+                if (view.excludedLines > 0) {
+                    summaryParts.push('已排除 ' + view.excludedLines + ' 行');
+                }
+                if (view.truncated) {
+                    summaryParts.push('页面仅预览最新 ' + view.previewLines + ' 行（导出/保存包含全部 ' + view.displayedLines + ' 行）');
+                }
+                if (!filter.keyword && (filter.contextBefore > 0 || filter.contextAfter > 0)) {
+                    summaryParts.push('前后行需填写包含关键字后生效');
+                }
+                summaryEl.textContent = summaryParts.join(' · ');
+            }
+
+            devRenderLogChips(excludeTerms, view.suggestedTags || []);
+
+            const copyBtn = document.getElementById('devLogCopyBtn');
+            const saveBtn = document.getElementById('devLogSaveCurrentBtn');
+            const hasFilteredContent = Boolean(plainOutput && plainOutput !== '(无匹配日志)');
+            if (copyBtn) copyBtn.disabled = !hasFilteredContent;
+            if (saveBtn) saveBtn.disabled = devLogSaveBusy || !hasFilteredContent;
+
+            const outputConsole = document.getElementById('devLogOutput');
+            outputConsole.classList.add('active');
+            const nodes = [];
+            const metaLines = [];
+            const ts = perfFormatTime(base.queryTime || Date.now());
+            if (base.command) metaLines.push('[' + ts + '] $ ' + base.command);
+            if (base.serial) metaLines.push('设备: ' + base.serial);
+            if (base.packageName) {
+                metaLines.push('包名: ' + base.packageName + (base.usedPid && base.pid ? '，PID: ' + base.pid : ''));
+            }
+            if (base.linesClamped && base.requestedLines && base.effectiveLines) {
+                metaLines.push('查询行数: 请求 ' + base.requestedLines + ' 行，已按上限 ' + base.effectiveLines + ' 行查询');
+            }
+            if (filter.keyword) {
+                let kwMeta = '包含关键字: ' + filter.keyword;
+                if (filter.contextBefore > 0 || filter.contextAfter > 0) {
+                    kwMeta += '（前 ' + filter.contextBefore + ' 行 / 后 ' + filter.contextAfter + ' 行）';
+                }
+                metaLines.push(kwMeta);
+            }
+            if (excludeTerms.length) {
+                metaLines.push('排除关键字: ' + excludeTerms.map(t => t.display).join(', '));
+            }
+            if (view.truncated) {
+                metaLines.push('预览提示: 共 ' + view.displayedLines + ' 行，页面仅展示最新 ' + view.previewLines + ' 行（点击「保存当前筛选」可导出全部 ' + view.displayedLines + ' 行）');
+            }
+            if (savedMatchesCurrent && base.filePath) {
+                metaLines.push('保存文件: ' + base.filePath);
+            }
+            metaLines.forEach(text => {
+                const div = document.createElement('div');
+                div.className = 'log-meta';
+                div.textContent = text;
+                nodes.push(div);
+            });
+
+            if (!view.entries.length) {
+                const emptyDiv = document.createElement('div');
+                emptyDiv.className = 'log-empty';
+                emptyDiv.textContent = '(无匹配日志)';
+                nodes.push(emptyDiv);
+            } else {
+                view.entries.forEach(entry => {
+                    if (entry.type === 'separator') {
+                        const sep = document.createElement('div');
+                        sep.className = 'log-separator';
+                        sep.textContent = entry.text;
+                        nodes.push(sep);
+                        return;
+                    }
+                    const row = document.createElement('div');
+                    let cls = 'log-entry';
+                    if (entry.isMatch) cls += ' log-entry-match';
+                    else if (entry.isContext) cls += ' log-entry-context';
+                    const info = devDetectLogcatLineInfo(entry.text);
+                    if (info) {
+                        if (info.level === 'E' || info.level === 'F') cls += ' log-level-error';
+                        else if (info.level === 'W') cls += ' log-level-warn';
+                    }
+                    row.className = cls;
+
+                    const lineNoEl = document.createElement('span');
+                    lineNoEl.className = 'log-lineno';
+                    lineNoEl.textContent = String(entry.lineNo);
+                    row.appendChild(lineNoEl);
+
+                    const textEl = document.createElement('span');
+                    textEl.className = 'log-text';
+                    if (entry.isMatch && filter.keyword) {
+                        devBuildHighlightedTextFragment(textEl, entry.text, filter.keyword);
+                    } else {
+                        textEl.textContent = entry.text;
+                    }
+                    row.appendChild(textEl);
+                    nodes.push(row);
+                });
+            }
+
+            outputConsole.replaceChildren(...nodes);
+            outputConsole.scrollTop = (filter.keyword && view.entries.length && !view.truncated) ? 0 : outputConsole.scrollHeight;
+
+            if (!opts.fromQuery) {
+                const statusEl = document.getElementById('devLogStatus');
+                if (statusEl) {
+                    let msg = '';
+                    if (filter.keyword && (filter.contextBefore > 0 || filter.contextAfter > 0)) {
+                        msg = '已即时筛选当前日志：命中 ' + view.matchedLines + ' 行，展示 ' + view.displayedLines + ' 行';
+                    } else {
+                        msg = '已即时筛选当前日志：匹配 ' + view.matchedLines + ' / ' + (base.totalLines || 0) + ' 行';
+                    }
+                    if (view.excludedLines > 0) msg += '，已排除 ' + view.excludedLines + ' 行';
+                    if (view.truncated) msg += '（页面预览最新 ' + view.previewLines + ' 行，保存可导出全量）';
+                    statusEl.textContent = msg;
+                }
+            }
+        }
+
+        async function devApplyLocalLogFilter(options) {
+            const opts = options || {};
+            if (!devHasFilterableLogSnapshot()) {
+                return;
+            }
+            const base = devLastLogcatResult;
+            const filter = devGetLogContentFilterValues();
+            const requirePackage = Boolean(base.packageName && !base.usedPid);
+
+            if (typeof base.rawOutput === 'string') {
+                const excludeTerms = devParseLogExcludeTerms(filter.excludeKeyword);
+                const filtered = devFilterLogcatRaw(base.rawOutput, {
+                    packageName: base.packageName,
+                    keyword: filter.keyword,
+                    excludeKeyword: filter.excludeKeyword,
+                    contextBefore: filter.contextBefore,
+                    contextAfter: filter.contextAfter,
+                    requirePackage
+                });
+                const suggestedTags = devCollectTopLogTags(base.rawOutput, requirePackage, base.packageName, excludeTerms);
+                devRenderFilteredLogView(base, filter, {
+                    entries: filtered.entries,
+                    plainText: filtered.plainText,
+                    matchedLines: filtered.matchedLines,
+                    displayedLines: filtered.displayedLines,
+                    excludedLines: filtered.excludedLines,
+                    previewLines: filtered.displayedLines,
+                    truncated: false,
+                    suggestedTags
+                }, opts);
+                return;
+            }
+
+            // 超大日志快照（> 5000 行）缓存在 Go 后端：查询返回时直接渲染，二次筛选时走后端毫秒级全量筛选。
+            if (opts.fromQuery) {
+                const entries = devBuildEntriesFromOutputText(base.output, filter, requirePackage, base.packageName, base.previewStartNo || 1);
+                devRenderFilteredLogView(base, filter, {
+                    entries,
+                    plainText: base.output === '(无匹配日志)' ? '' : (base.output || ''),
+                    matchedLines: base.matchedLines || 0,
+                    displayedLines: base.displayedLines || 0,
+                    excludedLines: base.excludedLines || 0,
+                    previewLines: base.previewLines || base.displayedLines || 0,
+                    truncated: Boolean(base.truncated),
+                    suggestedTags: base.topTags || []
+                }, opts);
+                return;
+            }
+
+            if (!window.go || !window.go.main || !window.go.main.App || !window.go.main.App.FilterCachedLogcat) {
+                return;
+            }
+            const seq = ++devLogFilterSeq;
+            const statusEl = document.getElementById('devLogStatus');
+            if (statusEl) statusEl.textContent = '正在筛选缓存的全部 ' + (base.totalLines || 0) + ' 行日志...';
+            try {
+                const res = await window.go.main.App.FilterCachedLogcat({
+                    keyword: filter.keyword,
+                    excludeKeyword: filter.excludeKeyword,
+                    contextBefore: filter.contextBefore,
+                    contextAfter: filter.contextAfter
+                });
+                if (seq !== devLogFilterSeq || !devLastLogcatResult) return;
+                if (!res || !res.success) {
+                    if (statusEl) statusEl.textContent = (res && res.message) || '筛选缓存日志失败';
+                    return;
+                }
+                devLastLogcatResult = {
+                    ...devLastLogcatResult,
+                    output: res.output,
+                    matchedLines: res.matchedLines,
+                    displayedLines: res.displayedLines,
+                    excludedLines: res.excludedLines,
+                    previewLines: res.previewLines,
+                    truncated: res.truncated,
+                    previewStartNo: res.previewStartNo,
+                    topTags: res.topTags || []
+                };
+                const entries = devBuildEntriesFromOutputText(res.output, filter, requirePackage, devLastLogcatResult.packageName, res.previewStartNo || 1);
+                devRenderFilteredLogView(devLastLogcatResult, filter, {
+                    entries,
+                    plainText: res.output === '(无匹配日志)' ? '' : (res.output || ''),
+                    matchedLines: res.matchedLines || 0,
+                    displayedLines: res.displayedLines || 0,
+                    excludedLines: res.excludedLines || 0,
+                    previewLines: res.previewLines || res.displayedLines || 0,
+                    truncated: Boolean(res.truncated),
+                    suggestedTags: res.topTags || []
+                }, opts);
+            } catch (e) {
+                if (seq === devLogFilterSeq && statusEl) {
+                    statusEl.textContent = '筛选缓存日志异常: ' + e;
+                }
+            }
+        }
+
+        async function devCopyFilteredLog() {
+            const statusEl = document.getElementById('devLogStatus');
+            const text = devCurrentFilteredLog && devCurrentFilteredLog.output && devCurrentFilteredLog.output !== '(无匹配日志)'
+                ? devCurrentFilteredLog.output
+                : '';
+            if (!text) {
+                if (statusEl) statusEl.textContent = '没有可复制的日志内容';
+                return;
+            }
+            try {
+                if (typeof navigator !== 'undefined' && navigator.clipboard && navigator.clipboard.writeText) {
+                    await navigator.clipboard.writeText(text);
+                } else {
+                    const ta = document.createElement('textarea');
+                    ta.value = text;
+                    ta.style.position = 'fixed';
+                    ta.style.opacity = '0';
+                    document.body.appendChild(ta);
+                    ta.select();
+                    document.execCommand('copy');
+                    document.body.removeChild(ta);
+                }
+                if (statusEl) {
+                    if (devCurrentFilteredLog.truncated) {
+                        statusEl.textContent = '已复制预览中的最新 ' + devCurrentFilteredLog.previewLines + ' 行（完整结果共 ' + devCurrentFilteredLog.displayedLines + ' 行请点击「保存当前筛选」导出）';
+                    } else {
+                        statusEl.textContent = '已复制当前筛选日志（' + (devCurrentFilteredLog.displayedLines || devCurrentFilteredLog.matchedLines || 0) + ' 行）';
+                    }
+                }
+            } catch (e) {
+                if (statusEl) statusEl.textContent = '复制日志失败: ' + e;
+            }
+        }
+
+        async function devSaveCurrentLog() {
+            if (devLogSaveBusy || !devCurrentFilteredLog) return;
+            const statusEl = document.getElementById('devLogStatus');
+            const saveBtn = document.getElementById('devLogSaveCurrentBtn');
+            if (!devCurrentFilteredLog.output || devCurrentFilteredLog.output === '(无匹配日志)') {
+                if (statusEl) statusEl.textContent = '没有可保存的日志内容';
+                return;
+            }
+            devLogSaveBusy = true;
+            if (saveBtn) {
+                saveBtn.disabled = true;
+                saveBtn.textContent = '保存中...';
+            }
+            try {
+                let saved;
+                if (devLastLogcatResult && devLastLogcatResult.hasCachedRaw && window.go.main.App.SaveCachedLogcat) {
+                    saved = await window.go.main.App.SaveCachedLogcat({
+                        keyword: devCurrentFilteredLog.keyword,
+                        excludeKeyword: devCurrentFilteredLog.excludeKeyword,
+                        contextBefore: devCurrentFilteredLog.contextBefore,
+                        contextAfter: devCurrentFilteredLog.contextAfter
+                    });
+                } else {
+                    saved = await window.go.main.App.SaveLogcatResult({
+                        command: devCurrentFilteredLog.command,
+                        output: devCurrentFilteredLog.output,
+                        serial: devCurrentFilteredLog.serial,
+                        packageName: devCurrentFilteredLog.packageName,
+                        pid: devCurrentFilteredLog.pid,
+                        usedPid: devCurrentFilteredLog.usedPid,
+                        requestedLines: devCurrentFilteredLog.requestedLines,
+                        effectiveLines: devCurrentFilteredLog.effectiveLines,
+                        linesClamped: devCurrentFilteredLog.linesClamped,
+                        totalLines: devCurrentFilteredLog.totalLines,
+                        matchedLines: devCurrentFilteredLog.matchedLines,
+                        displayedLines: devCurrentFilteredLog.displayedLines,
+                        excludedLines: devCurrentFilteredLog.excludedLines,
+                        keyword: devCurrentFilteredLog.keyword,
+                        excludeKeyword: devCurrentFilteredLog.excludeKeyword,
+                        contextBefore: devCurrentFilteredLog.contextBefore,
+                        contextAfter: devCurrentFilteredLog.contextAfter
+                    });
+                }
+                if (saved && saved.success && devLastLogcatResult) {
+                    devLastLogcatResult.filePath = saved.filePath || '';
+                    devLastLogcatResult.savedKeyword = devCurrentFilteredLog.keyword;
+                    devLastLogcatResult.savedExcludeKeyword = devCurrentFilteredLog.excludeKeyword;
+                    devLastLogcatResult.savedContextBefore = devCurrentFilteredLog.contextBefore;
+                    devLastLogcatResult.savedContextAfter = devCurrentFilteredLog.contextAfter;
+                    devApplyLocalLogFilter({ fromQuery: true });
+                }
+                if (statusEl) {
+                    statusEl.textContent = (saved && saved.message) || (saved && saved.success ? '当前筛选日志已保存' : '保存日志失败');
+                }
+            } catch (e) {
+                if (statusEl) statusEl.textContent = '保存日志失败: ' + e;
+            } finally {
+                devLogSaveBusy = false;
+                if (saveBtn) {
+                    saveBtn.textContent = '保存当前筛选';
+                    saveBtn.disabled = !(devCurrentFilteredLog && devCurrentFilteredLog.output && devCurrentFilteredLog.output !== '(无匹配日志)');
+                }
+            }
         }
 
         function devResolveLogSerial() {
@@ -5373,10 +6521,16 @@
         }
 
         async function devQueryLogcat(preset) {
+            if (devLogQueryBusy) return;
+            if (devLogFilterTimer) {
+                clearTimeout(devLogFilterTimer);
+                devLogFilterTimer = null;
+            }
             const serial = devResolveLogSerial();
             const btn = document.getElementById('devQueryLogBtn');
             const statusEl = document.getElementById('devLogStatus');
             const opts = devGetLogOptions(preset);
+            devLogQueryBusy = true;
             btn.disabled = true;
             btn.textContent = '查询中...';
             statusEl.textContent = preset === 'crash' ? '正在查询崩溃日志...' : '正在查询日志...';
@@ -5388,6 +6542,7 @@
                 statusEl.textContent = '日志查询失败: ' + e;
                 devSetLogOutput('日志查询异常: ' + e);
             } finally {
+                devLogQueryBusy = false;
                 btn.disabled = false;
                 btn.textContent = '查询日志';
             }
@@ -5429,24 +6584,83 @@
         }
 
         function devRenderLogcatResult(result) {
+            if (result && result.success && (typeof result.rawOutput === 'string' || result.hasCachedRaw)) {
+                devLogFilterSeq++;
+                devLastLogcatResult = {
+                    ...result,
+                    queryTime: Date.now(),
+                    savedKeyword: result.keyword || '',
+                    savedExcludeKeyword: result.excludeKeyword || '',
+                    savedContextBefore: result.contextBefore || 0,
+                    savedContextAfter: result.contextAfter || 0
+                };
+                devApplyLocalLogFilter({ fromQuery: true });
+                return;
+            }
+
             const lines = [];
-            if (result.command) lines.push('$ ' + result.command);
-            if (result.serial) lines.push('设备: ' + result.serial);
-            if (result.packageName) {
+            if (result && result.command) lines.push('$ ' + result.command);
+            if (result && result.serial) lines.push('设备: ' + result.serial);
+            if (result && result.packageName) {
                 lines.push('包名: ' + result.packageName + (result.usedPid && result.pid ? '，PID: ' + result.pid : ''));
             }
-            lines.push('匹配行数: ' + (result.matchedLines || 0) + ' / ' + (result.totalLines || 0));
-            if (result.filePath) lines.push('保存文件: ' + result.filePath);
+            if (result) {
+                const matched = result.matchedLines || 0;
+                const total = result.totalLines || 0;
+                const displayed = result.displayedLines || matched;
+                if (result.keyword && ((result.contextBefore || 0) > 0 || (result.contextAfter || 0) > 0)) {
+                    lines.push('命中行数: ' + matched + '，展示行数: ' + displayed + ' / ' + total + (result.excludedLines ? '（已排除 ' + result.excludedLines + ' 行）' : ''));
+                } else {
+                    lines.push('匹配行数: ' + matched + ' / ' + total + (result.excludedLines ? '（已排除 ' + result.excludedLines + ' 行）' : ''));
+                }
+                if (result.filePath) lines.push('保存文件: ' + result.filePath);
+            }
             lines.push('');
-            lines.push(result.output || result.message || '(无输出)');
+            lines.push((result && (result.output || result.message)) || '(无输出)');
             devSetLogOutput(lines.join('\n'));
         }
 
         function devSetLogOutput(text) {
+            devLastLogcatResult = null;
+            devCurrentFilteredLog = null;
+            const toolbar = document.getElementById('devLogToolbar');
+            if (toolbar) toolbar.hidden = true;
             const outputConsole = document.getElementById('devLogOutput');
             outputConsole.classList.add('active');
             outputConsole.textContent = '[' + perfFormatTime(Date.now()) + '] ' + text;
             outputConsole.scrollTop = outputConsole.scrollHeight;
+        }
+
+        function devInitLogFilterListeners() {
+            const onFilterInput = () => devScheduleLocalLogFilter();
+            const onFilterKeydown = (event) => {
+                if (event.key !== 'Enter') return;
+                event.preventDefault();
+                if (devLogFilterTimer) {
+                    clearTimeout(devLogFilterTimer);
+                    devLogFilterTimer = null;
+                }
+                if (devHasFilterableLogSnapshot()) {
+                    devApplyLocalLogFilter({ fromQuery: false });
+                } else {
+                    devQueryLogcat();
+                }
+            };
+            ['devLogKeyword', 'devLogExcludeKeyword'].forEach(id => {
+                const el = document.getElementById(id);
+                if (!el) return;
+                el.addEventListener('input', onFilterInput);
+                el.addEventListener('keydown', onFilterKeydown);
+            });
+            ['devLogContextBefore', 'devLogContextAfter'].forEach(id => {
+                const el = document.getElementById(id);
+                if (!el) return;
+                el.addEventListener('input', onFilterInput);
+                el.addEventListener('keydown', onFilterKeydown);
+                el.addEventListener('blur', () => {
+                    el.value = String(devNormalizeLogContextCount(el.value));
+                });
+            });
         }
 
         async function devAnalyzeHeartbeatPopup() {
@@ -8449,6 +9663,7 @@
             initUpdatePanel();
             devRenderRecordingControl();
             devRenderCommandHistory();
+            devInitLogFilterListeners();
             perfSyncTimerControl();
             perfOverallSyncControls();
             perfOverallSetProgress(0, '未开始');
