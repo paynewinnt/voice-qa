@@ -33,12 +33,17 @@ func completeConclusion(b *strings.Builder, input CompleteReport, columns []comp
 			if len(groups) > 1 {
 				label += fmt.Sprintf("（启动条件 %d）", i+1)
 			}
-			s := metricStats(completeStartupValues(group, "manual"))
+			primary, source := completeStartupPrimaryValues(group)
+			s := metricStats(primary)
 			if s.Count == 0 {
 				startup = append(startup, label+" 为 N/A（缺少有效手动计时）")
 				missing = true
 			} else {
-				value := fmt.Sprintf("%s 为 **%.2f** ms", label, s.Mean)
+				suffix := ""
+				if source == "total" {
+					suffix = "（TotalTime）"
+				}
+				value := fmt.Sprintf("%s 为 **%.2f** ms%s", label, s.Mean, suffix)
 				if s.Mean > input.StartupThresholdMS {
 					value += "（超过参考值）"
 				}

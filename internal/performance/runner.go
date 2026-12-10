@@ -58,6 +58,8 @@ func Run(ctx context.Context, opts Options, onProgress func(Progress)) Result {
 	protocol := Protocol{
 		SchemaVersion:           1,
 		CreatedAt:               nowISO(),
+		HostOS:                  collectHostOS(),
+		ADBVersion:              collectADBVersion(ctx),
 		Package:                 opts.Package,
 		Devices:                 append([]string(nil), opts.Devices...),
 		Rounds:                  opts.Rounds,
@@ -444,12 +446,112 @@ func assertForeground(ctx context.Context, serial, packageName string) (int, str
 	return pid, focus, nil
 }
 
+func collectADBVersion(ctx context.Context) string {
+	cmdCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	cmd := adb.CommandContext(cmdCtx, "version")
+	adb.HideWindow(cmd)
+	out, err := cmd.Output()
+	if err != nil {
+		return ""
+	}
+	return formatADBVersionOutput(string(out))
+}
+
+func formatADBVersionOutput(raw string) string {
+	var bridgeLine, versionLine string
+	for _, line := range strings.Split(strings.ReplaceAll(raw, "\r\n", "\n"), "\n") {
+		trimmed := strings.TrimSpace(line)
+		if trimmed == "" {
+			continue
+		}
+		if bridgeLine == "" && strings.HasPrefix(trimmed, "Android Debug Bridge") {
+			bridgeLine = trimmed
+		} else if versionLine == "" && strings.HasPrefix(trimmed, "Version ") {
+			versionLine = trimmed
+		}
+	}
+	switch {
+	case bridgeLine != "" && versionLine != "":
+		return bridgeLine + " (" + versionLine + ")"
+	case bridgeLine != "":
+		return bridgeLine
+	case versionLine != "":
+		return versionLine
+	default:
+		return compactLines(raw)
+	}
+}
+
+func parseOnlineCPUList(raw string) (int, string) {
+	line := compactLines(raw)
+	if line == "" {
+		return 0, ""
+	}
+	seen := map[int]bool{}
+	for _, part := range strings.Split(line, ",") {
+		token := strings.TrimSpace(part)
+		if token == "" {
+			return 0, ""
+		}
+		if strings.Contains(token, "-") {
+			bounds := strings.Split(token, "-")
+			if len(bounds) != 2 {
+				return 0, ""
+			}
+			start, err1 := strconv.Atoi(strings.TrimSpace(bounds[0]))
+			end, err2 := strconv.Atoi(strings.TrimSpace(bounds[1]))
+			if err1 != nil || err2 != nil || start < 0 || end < start || end-start > 1024 {
+				return 0, ""
+			}
+			for id := start; id <= end; id++ {
+				seen[id] = true
+			}
+			continue
+		}
+		id, err := strconv.Atoi(token)
+		if err != nil || id < 0 || id > 1024 {
+			return 0, ""
+		}
+		seen[id] = true
+	}
+	if len(seen) == 0 {
+		return 0, ""
+	}
+	return len(seen), line
+}
+
+func parseOnlineCPUEvidence(raw string) (int, string) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return 0, ""
+	}
+	if strings.HasPrefix(trimmed, "nproc:") {
+		n, err := strconv.Atoi(strings.TrimSpace(strings.TrimPrefix(trimmed, "nproc:")))
+		if err == nil && n > 0 && n <= 1024 {
+			return n, ""
+		}
+		return 0, ""
+	}
+	return parseOnlineCPUList(trimmed)
+}
+
 func collectMetadata(ctx context.Context, serial, packageName, resultDir string) DeviceMetadata {
 	getprop, _ := commandToFile(ctx, serial, filepath.Join(resultDir, "getprop.txt"), "shell", "getprop")
 	packageRaw, _ := commandToFile(ctx, serial, filepath.Join(resultDir, "package.txt"), "shell", "dumpsys", "package", packageName)
 	wmSize, _ := commandToFile(ctx, serial, filepath.Join(resultDir, "wm-size.txt"), "shell", "wm", "size")
 	wmDensity, _ := commandToFile(ctx, serial, filepath.Join(resultDir, "wm-density.txt"), "shell", "wm", "density")
 	_, _ = commandToFile(ctx, serial, filepath.Join(resultDir, "proc-meminfo.txt"), "shell", "cat", "/proc/meminfo")
+	cpuOnlineRaw, _ := commandToFile(ctx, serial, filepath.Join(resultDir, "cpu-online.txt"), "shell", "cat", "/sys/devices/system/cpu/online")
+	onlineCores, onlineList := parseOnlineCPUList(cpuOnlineRaw)
+	if onlineCores == 0 {
+		if nprocRaw, err := runADBText(ctx, serial, defaultCommandTimeout, "shell", "nproc"); err == nil {
+			if n, convErr := strconv.Atoi(strings.TrimSpace(nprocRaw)); convErr == nil && n > 0 && n <= 1024 {
+				onlineCores = n
+				_ = os.WriteFile(filepath.Join(resultDir, "cpu-online.txt"), []byte(fmt.Sprintf("nproc: %d\n", n)), 0o644)
+			}
+		}
+	}
 	_, _ = commandToFile(ctx, serial, filepath.Join(resultDir, "battery.txt"), "shell", "dumpsys", "battery")
 	_, _ = commandToFile(ctx, serial, filepath.Join(resultDir, "thermalservice.txt"), "shell", "dumpsys", "thermalservice")
 	apkPathRaw, _ := commandToFile(ctx, serial, filepath.Join(resultDir, "apk-path.txt"), "shell", "pm", "path", packageName)
@@ -469,6 +571,8 @@ func collectMetadata(ctx context.Context, serial, packageName, resultDir string)
 		BuildFingerprint: props["ro.build.fingerprint"],
 		PhysicalSize:     compactLines(wmSize),
 		Density:          compactLines(wmDensity),
+		OnlineCPUCores:   onlineCores,
+		OnlineCPUList:    onlineList,
 		Package:          parsePackageMetadata(packageRaw),
 		APKPath:          apkPath,
 		APKSHA256:        apkSHA,

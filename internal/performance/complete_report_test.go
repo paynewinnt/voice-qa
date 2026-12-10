@@ -66,9 +66,9 @@ func TestCompleteReportDoesNotPassMissingOrExceededEvidence(t *testing.T) {
 				r.StartupGroups[0].Runs[i].ManualDurationMS = 9000
 			}
 		}},
-		{"automatic stop", "缺少有效手动", func(r *CompleteReport) {
+		{"timeout stop", "缺少有效手动", func(r *CompleteReport) {
 			for i := range r.StartupGroups[0].Runs {
-				r.StartupGroups[0].Runs[i].StopReason = "batch"
+				r.StartupGroups[0].Runs[i].StopReason = "timeout"
 			}
 		}},
 		{"not cold", "缺少 force-stop", func(r *CompleteReport) {
@@ -198,10 +198,80 @@ func TestCompleteReportStartupKeepsFailedAndAutomaticRecordsVisible(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"## 5. 冷启动到完全可操作", "| 成功次数 | 4/5（80.0%） |", "| 完整加载平均值 | 1300.00 ms |", "| 有效样本（手动 / TotalTime / WaitTime） | 3 / 4 / 4 |", "| 1 | N/A | N/A | N/A |", "| 2 | N/A | 510 | 530 |", "第 1 轮：失败：test failure", "停止原因：timeout"} {
+	for _, want := range []string{"## 5. 冷启动到完全可操作", "| 成功次数 | 4/5（80.0%） |", "| 完整加载平均值 | 1300.00 ms |", "| 有效样本（手动 / TotalTime / WaitTime） | 3 / 4 / 4 |", "| 1 | -- | N/A | N/A |", "| 2 | -- | 510 | 530 |", "第 1 轮：失败：test failure", "停止原因：timeout"} {
 		if !strings.Contains(report, want) {
 			t.Errorf("missing %q", want)
 		}
+	}
+}
+
+func TestCompleteReportRecognizesRealColdLaunchAndBatchTotalTime(t *testing.T) {
+	input := completeReportFixture()
+	// Device 0: manual launch without force-stop checkbox, detected as cold via am start -W LaunchState: COLD.
+	for i := range input.StartupGroups[0].Runs {
+		r := &input.StartupGroups[0].Runs[i]
+		r.ForceStopBefore = false
+		r.RawOutput = "Starting: Intent\nStatus: ok\nLaunchState: COLD\nTotalTime: 600\n"
+	}
+	// Device 1: manual launch without force-stop checkbox, detected as cold via pre-launch process check.
+	for i := range input.StartupGroups[1].Runs {
+		r := &input.StartupGroups[1].Runs[i]
+		r.ForceStopBefore = false
+		r.ProcessNotRunningBefore = true
+	}
+	// Device 2: machine batch launch (no manual duration, uses TotalTime).
+	totals := []int{2750, 2838, 2838, 2838, 2838}
+	for i := range input.StartupGroups[2].Runs {
+		r := &input.StartupGroups[2].Runs[i]
+		r.ForceStopBefore = true
+		r.ClearDataBefore = true
+		r.StopReason = "batch"
+		r.ManualDurationMS = 0
+		r.TotalTimeMS = totals[i]
+		r.WaitTimeMS = 1500
+	}
+
+	report, err := BuildCompleteReport(input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"**按参考报告列出的数值建议阈值：整体通过。**",
+		"`.1` 为 **1200.00** ms",
+		"`.2` 为 **2200.00** ms",
+		"`.3` 为 **2820.40** ms（TotalTime）",
+		"| 冷启动到完全可操作 | <= 5000 ms | 1200.00 ms（达标） | 2200.00 ms（达标） | 2820.40 ms（TotalTime，达标） |",
+		"冷启动（实测 LaunchState=COLD）",
+		"冷启动（启动前进程未运行）",
+		"| 完整加载平均值 | 2820.40 ms（TotalTime） |",
+		"| 完整加载中位数 | 2838.00 ms（TotalTime） |",
+		"| 完整加载 P90 | 2838.00 ms（TotalTime） |",
+		"| 完整加载最小 / 最大 | 2750 / 2838 ms（TotalTime） |",
+		"| 完整加载标准差 / 波动系数 | 35.20 ms / 1.2%（TotalTime） |",
+		"| 1 | -- | 2750 | 1500 |",
+		"| 5 | -- | 2838 | 1500 |",
+	} {
+		if !strings.Contains(report, want) {
+			t.Errorf("missing %q\n%s", want, report)
+		}
+	}
+	if strings.Contains(report, "| 1 | N/A | 2750") {
+		t.Fatal("manual column in batch table should show -- instead of N/A")
+	}
+
+	// Verify HOT launch without force-stop is still NOT treated as cold start.
+	hotInput := completeReportFixture()
+	for i := range hotInput.StartupGroups[0].Runs {
+		r := &hotInput.StartupGroups[0].Runs[i]
+		r.ForceStopBefore = false
+		r.RawOutput = "Status: ok\nLaunchState: HOT\nTotalTime: 100\n"
+	}
+	hotReport, err := BuildCompleteReport(hotInput)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(hotReport, "不能判定整体通过") || !strings.Contains(hotReport, "其他启动（未检测到冷启动）") {
+		t.Fatalf("HOT launch was mistakenly classified as cold:\n%s", hotReport)
 	}
 }
 
@@ -225,3 +295,41 @@ func TestCompleteReportRejectsMixedPackagesAndEscapesText(t *testing.T) {
 		t.Fatal("empty report accepted")
 	}
 }
+
+func TestCompleteReportWrapsLongFieldsAndPaginatesWideDeviceTables(t *testing.T) {
+	input := completeReportFixture()
+	// Add 2 more devices (total 5) to trigger automatic 3-column PDF pagination.
+	for i := 3; i < 5; i++ {
+		serial := fmt.Sprintf("192.0.2.%d:5555", i+1)
+		d := passingDeviceResult()
+		d.Serial, d.Metadata.Serial, d.Metadata.Model = serial, serial, fmt.Sprintf("DEV-%d", i+1)
+		d.Rounds, d.ScenariosPerRound = 4, 1
+		d.Logcat.UniqueLineCount = 100
+		d.Metadata.BuildFingerprint = "SK-L1001/SK-L1001/SK-L1001:9/PPR1.180610.011/20261010:userdebug/test-keys"
+		d.Metadata.APKSHA256 = "64d158e28137b1f73810d5a0dbab6b6b2f7ea97d94cbd0999541063326d70c21"
+		input.Sessions[0].Results = append(input.Sessions[0].Results, d)
+		input.Sessions[0].Protocol.Devices = append(input.Sessions[0].Protocol.Devices, serial)
+	}
+	input.Sessions[0].Results[0].Metadata.BuildFingerprint = "ZTE/rk356x_box_32/rk356x_box_32:9/PI/20260817:user/release-keys"
+	input.Sessions[0].Results[0].Metadata.APKSHA256 = "64d158e28137b1f73810d5a0dbab6b6b2f7ea97d94cbd0999541063326d70c21"
+
+	report, err := BuildCompleteReport(input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"> 设备分表（第 1–3 列，共 5 列）",
+		"> 设备分表（第 4–5 列，共 5 列）",
+		"64d158e28137b1f7<br>3810d5a0dbab6b6b<br>2f7ea97d94cbd099<br>9541063326d70c21",
+		"ZTE/rk356x_box_32/<br>",
+	} {
+		if !strings.Contains(report, want) {
+			t.Errorf("missing %q\n%s", want, report)
+		}
+	}
+	// Unbroken 64-char SHA must not appear inside a table row.
+	if strings.Contains(report, "| 64d158e28137b1f73810d5a0dbab6b6b2f7ea97d94cbd0999541063326d70c21 |") {
+		t.Fatal("SHA-256 was not wrapped for PDF width")
+	}
+}
+

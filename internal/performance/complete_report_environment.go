@@ -11,15 +11,40 @@ import (
 
 type completeEnvironment struct {
 	platform, abi string
+	onlineCores   int
+	onlineCPUList string
 	memory        map[string]int64
 	notes         []string
 }
 
+func collectProtocolField(columns []completeColumn, get func(Protocol) string) string {
+	var values []string
+	seen := map[string]bool{}
+	for _, c := range columns {
+		v := strings.TrimSpace(get(c.protocol))
+		if v == "" || seen[v] {
+			continue
+		}
+		seen[v] = true
+		values = append(values, v)
+	}
+	if len(values) == 0 {
+		return "N/A（所选记录未保存）"
+	}
+	return strings.Join(values, " / ")
+}
+
 func completeEnvironmentSection(b *strings.Builder, columns []completeColumn) {
-	b.WriteString("## 3. 测试环境\n\n### 3.1 主机与连接\n\n```text\n采集主机系统：N/A（所选记录未保存）\nADB 版本：N/A（所选记录未保存）\n连接目标：见下表 ADB 地址\n```\n\n这里只展示采集时保存的信息，不以导出报告时的电脑环境代替测试主机。\n\n### 3.2 应用与设备\n\n")
+	hostOS := collectProtocolField(columns, func(p Protocol) string { return p.HostOS })
+	adbVersion := collectProtocolField(columns, func(p Protocol) string { return p.ADBVersion })
+	fmt.Fprintf(b, "## 3. 测试环境\n\n### 3.1 主机与连接\n\n```text\n采集主机系统：%s\nADB 版本：%s\n连接目标：见下表 ADB 地址\n```\n\n这里只展示采集时保存的信息，不以导出报告时的电脑环境代替测试主机。\n\n### 3.2 应用与设备\n\n", completeText(hostOS), completeText(adbVersion))
 	environments := make(map[string]completeEnvironment)
 	for _, c := range columns {
-		e := completeEnvironment{memory: map[string]int64{}}
+		e := completeEnvironment{
+			onlineCores:   c.device.Metadata.OnlineCPUCores,
+			onlineCPUList: strings.TrimSpace(c.device.Metadata.OnlineCPUList),
+			memory:        map[string]int64{},
+		}
 		if c.present {
 			props, err := readCompleteEvidence(c.root, c.device.ResultDir, "getprop.txt")
 			if err != nil {
@@ -42,6 +67,11 @@ func completeEnvironmentSection(b *strings.Builder, columns []completeColumn) {
 					e.memory[key] = n
 				}
 			}
+			if e.onlineCores <= 0 {
+				if cpuRaw, err := readCompleteEvidence(c.root, c.device.ResultDir, "cpu-online.txt"); err == nil {
+					e.onlineCores, e.onlineCPUList = parseOnlineCPUEvidence(cpuRaw)
+				}
+			}
 		}
 		environments[c.label] = e
 	}
@@ -62,7 +92,16 @@ func completeEnvironmentSection(b *strings.Builder, columns []completeColumn) {
 			e := environments[c.label]
 			return valueOrNA(e.platform) + " / " + valueOrNA(e.abi)
 		}},
-		{"在线 CPU 核心数", func(c completeColumn) string { return "N/A（未保存）" }},
+		{"在线 CPU 核心数", func(c completeColumn) string {
+			e := environments[c.label]
+			if e.onlineCores <= 0 {
+				return "N/A（未保存）"
+			}
+			if e.onlineCPUList != "" {
+				return fmt.Sprintf("%d 核（%s）", e.onlineCores, e.onlineCPUList)
+			}
+			return fmt.Sprintf("%d 核", e.onlineCores)
+		}},
 		{"系统构建", func(c completeColumn) string { return valueOrNA(c.device.Metadata.BuildFingerprint) }},
 		{"应用版本 / versionCode", func(c completeColumn) string {
 			p := c.device.Metadata.Package

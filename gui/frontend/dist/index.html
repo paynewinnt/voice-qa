@@ -3051,6 +3051,7 @@
 
                 <div class="dev-command-controls">
                     <button class="btn btn-primary" id="devRunCommandBtn" onclick="devRunCommand()">执行命令</button>
+                    <button class="btn btn-danger" id="devCancelCommandBtn" onclick="devCancelCommand()" style="display:none;" disabled>停止执行</button>
                     <button class="btn btn-secondary" onclick="devFillCommand('devices')">devices</button>
                     <button class="btn btn-secondary" onclick="devFillCommand('shell getprop ro.product.model')">读取机型</button>
                     <button class="btn btn-secondary" onclick="devFillPackageVersionCommand()">包版本</button>
@@ -3520,10 +3521,11 @@
                                 <th style="padding:10px;text-align:right;border-bottom:1px solid #ddd;">TotalTime</th>
                                 <th style="padding:10px;text-align:right;border-bottom:1px solid #ddd;">WaitTime</th>
                                 <th style="padding:10px;text-align:left;border-bottom:1px solid #ddd;">Trace</th>
+                                <th style="padding:10px;text-align:center;border-bottom:1px solid #ddd;white-space:nowrap;">操作</th>
                             </tr>
                         </thead>
                         <tbody id="perfRecordsBody">
-                            <tr><td colspan="9" style="padding:15px;text-align:center;color:#999;">暂无记录</td></tr>
+                            <tr><td colspan="10" style="padding:15px;text-align:center;color:#999;">暂无记录</td></tr>
                         </tbody>
                     </table>
                 </div>
@@ -5555,11 +5557,41 @@
             devClosePackageVersionEditor();
         }
 
+        let devCommandRunning = false;
+        let devCommandStopping = false;
+
+        function devSyncCommandControls() {
+            const btn = document.getElementById('devRunCommandBtn');
+            const cancelBtn = document.getElementById('devCancelCommandBtn');
+            if (btn) {
+                btn.disabled = devCommandRunning;
+                btn.textContent = devCommandRunning ? '执行中...' : '执行命令';
+            }
+            if (cancelBtn) {
+                cancelBtn.style.display = devCommandRunning ? 'inline-flex' : 'none';
+                cancelBtn.disabled = !devCommandRunning || devCommandStopping;
+                cancelBtn.textContent = devCommandStopping ? '正在停止...' : '停止执行';
+            }
+        }
+
+        async function devCancelCommand() {
+            if (!devCommandRunning || devCommandStopping) return;
+            devCommandStopping = true;
+            devSyncCommandControls();
+            const statusEl = document.getElementById('devCommandStatus');
+            if (statusEl) statusEl.textContent = '正在停止命令...';
+            try {
+                await window.go.main.App.CancelAdbCommand();
+            } catch (e) {
+                devAppendCommandOutput('停止命令失败: ' + e, 'error');
+            }
+        }
+
         async function devRunCommand() {
+            if (devCommandRunning) return;
             const serial = document.getElementById('devCommandDevice').value;
             const input = document.getElementById('devCommandInput');
             const statusEl = document.getElementById('devCommandStatus');
-            const btn = document.getElementById('devRunCommandBtn');
             const command = input.value.trim();
 
             if (!command) {
@@ -5568,36 +5600,46 @@
             }
 
             devRememberCommand(command);
-            btn.disabled = true;
-            btn.textContent = '执行中...';
-            statusEl.textContent = '正在执行命令...';
+            devCommandRunning = true;
+            devCommandStopping = false;
+            devSyncCommandControls();
+            statusEl.textContent = '正在执行命令（可随时点击“停止执行”，超时 60s 自动停止）...';
 
             try {
                 const result = await window.go.main.App.RunAdbCommand(serial, command);
-                devAppendCommandOutput('$ ' + (result.command || ('adb ' + command)), 'info');
-                if (result.output) {
-                    result.output.split(/\r?\n/).forEach(line => {
-                        if (line.trim() !== '') {
-                            devAppendCommandOutput(line, result.success ? 'normal' : 'error');
-                        }
-                    });
+                if (!result.streamed) {
+                    devAppendCommandOutput('$ ' + (result.command || ('adb ' + command)), 'info');
+                    if (result.output) {
+                        result.output.split(/\r?\n/).forEach(line => {
+                            if (line.trim() !== '') {
+                                devAppendCommandOutput(line, result.success ? 'normal' : 'error');
+                            }
+                        });
+                    }
                 }
                 statusEl.textContent = result.message;
-                if (!result.success) {
+                if (result.canceled || result.timedOut) {
+                    devAppendCommandOutput(result.message, 'info');
+                } else if (!result.success) {
                     devAppendCommandOutput(result.message, 'error');
                 }
             } catch (e) {
                 statusEl.textContent = '命令执行失败';
                 devAppendCommandOutput('执行异常: ' + e, 'error');
             } finally {
-                btn.disabled = false;
-                btn.textContent = '执行命令';
+                devCommandRunning = false;
+                devCommandStopping = false;
+                devSyncCommandControls();
             }
         }
 
         function devAppendCommandOutput(message, type) {
             const outputConsole = document.getElementById('devCommandOutput');
+            if (!outputConsole) return;
             outputConsole.classList.add('active');
+            if (outputConsole.children && outputConsole.children.length === 1 && outputConsole.textContent.trim() === '暂无命令输出') {
+                outputConsole.innerHTML = '';
+            }
             const line = document.createElement('div');
             line.className = 'line';
             if (type === 'error') line.classList.add('error');
@@ -5605,6 +5647,9 @@
             else if (type === 'info') line.classList.add('info');
             line.textContent = '[' + perfFormatTime(Date.now()) + '] ' + message;
             outputConsole.appendChild(line);
+            while (outputConsole.children && outputConsole.children.length > 1000) {
+                outputConsole.removeChild(outputConsole.firstChild);
+            }
             outputConsole.scrollTop = outputConsole.scrollHeight;
         }
 
@@ -6778,6 +6823,7 @@
         let perfTimerRunning = false;
         let perfTimerAction = '';
         let perfBatchRunning = false;
+        let perfBatchStopping = false;
         let perfStartMs = 0;
         let perfCurrentLaunch = null;
         let perfLastResultDir = '';
@@ -7885,7 +7931,16 @@
             const verify = document.getElementById('perfVerifyLaunchBtn');
             if (verify) verify.disabled = perfTimerRunning || !!perfTimerAction || perfBatchRunning || perfOverallRunning || perfVerifyRunning;
             const batch = document.getElementById('perfBatchBtn');
-            if (batch) batch.disabled = perfTimerRunning || !!perfTimerAction || perfBatchRunning || perfOverallRunning || perfVerifyRunning;
+            if (batch) {
+                batch.disabled = perfBatchRunning
+                    ? perfBatchStopping
+                    : (perfTimerRunning || !!perfTimerAction || perfOverallRunning || perfVerifyRunning);
+                batch.classList.toggle('btn-primary', !perfBatchRunning);
+                batch.classList.toggle('btn-danger', perfBatchRunning);
+                batch.textContent = perfBatchRunning
+                    ? (perfBatchStopping ? '正在停止...' : '停止批量测试')
+                    : '批量启动测试';
+            }
             button.classList.toggle('btn-primary', !stopMode);
             button.classList.toggle('btn-danger', stopMode);
             if (perfTimerAction === 'start') {
@@ -8032,14 +8087,27 @@
         }
 
         async function perfRunBatch() {
-            if (perfTimerRunning || perfTimerAction || perfBatchRunning || perfOverallRunning || perfVerifyRunning) {
+            if (perfBatchRunning) {
+                if (perfBatchStopping) return;
+                perfBatchStopping = true;
+                perfSyncTimerControl();
+                const statusText = document.getElementById('perfStatusText');
+                if (statusText) statusText.textContent = '正在停止批量启动测试...';
+                perfAppendOutput('正在停止批量启动测试...', 'info');
+                try {
+                    await window.go.main.App.CancelPerfLaunchBatch();
+                } catch (e) {
+                    perfAppendOutput('停止批量启动测试失败: ' + e, 'error');
+                }
+                return;
+            }
+            if (perfTimerRunning || perfTimerAction || perfOverallRunning || perfVerifyRunning) {
                 alert(perfOverallRunning ? '综合性能测试正在运行，请先停止' : '当前单次启动计时仍在运行，请先停止');
                 return;
             }
             const params = perfGetParams();
             if (!params) return;
 
-            const batchBtn = document.getElementById('perfBatchBtn');
             const statusText = document.getElementById('perfStatusText');
             const opts = {
                 count: parseInt(document.getElementById('perfBatchCount').value || '5', 10),
@@ -8054,8 +8122,8 @@
                 }
             };
 
-            batchBtn.disabled = true;
             perfBatchRunning = true;
+            perfBatchStopping = false;
             perfSyncTimerControl();
             statusText.textContent = '批量启动测试中...';
             perfRenderCapability(null);
@@ -8072,9 +8140,12 @@
                 }
                 if (result.runs && result.runs.length) {
                     result.runs.forEach((run, idx) => {
-                        perfRecords.push(perfRecordFromRun(run));
-                        perfAppendOutput('第 ' + (idx + 1) + ' 轮: TotalTime=' + (run.totalTimeMs || '-') + ' ms, WaitTime=' + (run.waitTimeMs || '-') + ' ms, ' + (run.success ? '成功' : '失败'), run.success ? 'success' : 'error');
-                        if (run.reportFile) perfAppendOutput('第 ' + (idx + 1) + ' 轮报告: ' + run.reportFile, 'info');
+                        const exists = run.resultDir && perfRecords.some(record => record.resultDir === run.resultDir);
+                        if (!exists) {
+                            perfRecords.push(perfRecordFromRun(run));
+                            perfAppendOutput('第 ' + (idx + 1) + ' 轮: TotalTime=' + (run.totalTimeMs || '-') + ' ms, WaitTime=' + (run.waitTimeMs || '-') + ' ms, ' + (run.success ? '成功' : (run.message || '失败')), run.success ? 'success' : 'error');
+                            if (run.reportFile) perfAppendOutput('第 ' + (idx + 1) + ' 轮报告: ' + run.reportFile, 'info');
+                        }
                     });
                     const lastRun = result.runs[result.runs.length - 1];
                     if (opts.perfetto.enabled && lastRun && lastRun.capability) {
@@ -8083,20 +8154,33 @@
                     perfRenderRecords();
                     perfCalcStats();
                 }
-                const summary = '批量完成: ' + result.successes + '/' + result.count + ' 成功，平均 TotalTime=' + (result.meanTotalMs || 0).toFixed(2) + ' ms，标准差=' + (result.stdTotalMs || 0).toFixed(2) + ' ms';
+                const summary = result.canceled
+                    ? (result.message || ('批量已停止：已完成 ' + (result.runs ? result.runs.length : 0) + '/' + result.count + ' 轮'))
+                    : ('批量完成: ' + result.successes + '/' + result.count + ' 成功，平均 TotalTime=' + (result.meanTotalMs || 0).toFixed(2) + ' ms，标准差=' + (result.stdTotalMs || 0).toFixed(2) + ' ms');
                 statusText.textContent = summary;
-                perfAppendOutput(summary, result.success ? 'success' : 'error');
-                if (!result.success && result.message) {
+                perfAppendOutput(summary, result.success ? 'success' : (result.canceled ? 'info' : 'error'));
+                if (!result.success && !result.canceled && result.message) {
                     perfAppendOutput(result.message, 'error');
                 }
             } catch (e) {
                 statusText.textContent = '批量启动测试失败';
                 perfAppendOutput('批量启动测试失败: ' + e, 'error');
             } finally {
-                batchBtn.disabled = false;
                 perfBatchRunning = false;
+                perfBatchStopping = false;
                 perfSyncTimerControl();
             }
+        }
+
+        function perfRunResolvedLaunchState(run) {
+            const direct = String(run?.launchState || '').trim().toUpperCase();
+            if (direct) return direct;
+            const match = String(run?.rawOutput || '').match(/^\s*LaunchState:\s*([A-Za-z_]+)/im);
+            return match ? match[1].toUpperCase() : '';
+        }
+
+        function perfRunIsColdLaunch(run) {
+            return !!run?.forceStopBefore || !!run?.clearDataBefore || !!run?.processNotRunningBefore || perfRunResolvedLaunchState(run) === 'COLD';
         }
 
         function perfRecordGroupKey(run) {
@@ -8109,12 +8193,17 @@
                 component = componentPkg + '/' + (name.startsWith('.') ? componentPkg + name : (name.includes('.') ? name : componentPkg + '.' + name));
             }
             return JSON.stringify([run.serial || '', pkg, component, run.launchAction || '',
-                [...(run.launchCategories || [])].sort(), run.launchDataUri || '', !!run.forceStopBefore, !!run.clearDataBefore]);
+                [...(run.launchCategories || [])].sort(), run.launchDataUri || '', !!run.forceStopBefore, !!run.clearDataBefore, perfRunIsColdLaunch(run)]);
         }
 
         function perfRecordFromRun(run) {
             const startMs = perfParseGoTime(run.timestamp) || Date.now();
             const stopMs = perfParseGoTime(run.stoppedAt) || (startMs + (run.manualDurationMs || 0));
+            const launchState = perfRunResolvedLaunchState(run);
+            const isCold = perfRunIsColdLaunch(run);
+            const coldTag = (!run.forceStopBefore && !run.clearDataBefore && isCold)
+                ? (launchState ? 'LaunchState=' + launchState : '启动前进程未运行')
+                : '';
             return {
                 startTime: startMs,
                 stopTime: stopMs,
@@ -8126,7 +8215,7 @@
                 selected: true,
                 groupKey: perfRecordGroupKey(run),
                 groupLabel: [run.serial, run.component, run.launchAction, (run.launchCategories || []).join(','), run.launchDataUri,
-                    'force-stop=' + !!run.forceStopBefore, 'pm clear=' + !!run.clearDataBefore].filter(Boolean).join(' | '),
+                    'force-stop=' + !!run.forceStopBefore, 'pm clear=' + !!run.clearDataBefore, coldTag].filter(Boolean).join(' | '),
                 thisTimeMs: run.thisTimeMs || 0,
                 totalTimeMs: run.totalTimeMs || 0,
                 waitTimeMs: run.waitTimeMs || 0,
@@ -8302,7 +8391,7 @@
         function perfRenderRecords() {
             const tbody = document.getElementById('perfRecordsBody');
             if (perfRecords.length === 0) {
-                tbody.innerHTML = '<tr><td colspan="9" style="padding:15px;text-align:center;color:#999;">暂无记录</td></tr>';
+                tbody.innerHTML = '<tr><td colspan="10" style="padding:15px;text-align:center;color:#999;">暂无记录</td></tr>';
                 perfSyncAggregateReportState();
                 return;
             }
@@ -8317,6 +8406,7 @@
                     <td style="padding:8px 10px;text-align:right;font-weight:600;">${r.totalTimeMs || '-'}</td>
                     <td style="padding:8px 10px;text-align:right;">${r.waitTimeMs || '-'}</td>
                     <td style="padding:8px 10px;font-size:12px;">${perfTraceCellHtml(r)}</td>
+                    <td style="padding:8px 10px;text-align:center;white-space:nowrap;"><button type="button" class="btn btn-danger" style="padding:4px 10px;font-size:12px;" onclick="perfDeleteRecord(${i})" aria-label="删除记录 ${i + 1}">删除</button></td>
                 </tr>`;
             }).join('');
             perfSyncAggregateReportState();
@@ -8403,9 +8493,36 @@
             document.getElementById('perfStatsText').innerHTML = html;
         }
 
+        // 删除单条测试记录
+        function perfDeleteRecord(index) {
+            if (perfTimerRunning || perfTimerAction || perfBatchRunning || perfOverallRunning || perfCompleteBusy) {
+                alert('测试或报告生成正在运行，请先停止后再删除记录');
+                return;
+            }
+            if (!Number.isInteger(index) || index < 0 || index >= perfRecords.length) {
+                return;
+            }
+            const [removed] = perfRecords.splice(index, 1);
+            if (removed && removed.resultDir && perfLastResultDir === removed.resultDir) {
+                const fallback = [...perfRecords].reverse().find(record => record && record.resultDir);
+                perfLastResultDir = fallback ? fallback.resultDir : '';
+                document.getElementById('perfOpenResultBtn').disabled = !perfLastResultDir;
+            }
+            if (perfRecords.length === 0) {
+                perfCurrentLaunch = null;
+                perfLastResultDir = '';
+                document.getElementById('perfStatusText').textContent = '';
+                document.getElementById('perfOpenResultBtn').disabled = true;
+            }
+            document.getElementById('perfStatsArea').style.display = 'none';
+            perfRenderRecords();
+            const label = removed && removed.serial ? '（' + removed.serial + '）' : '';
+            perfAppendOutput('已删除启动测试记录 #' + (index + 1) + label, 'info');
+        }
+
         // 清除数据
         function perfClearRecords() {
-            if (perfTimerRunning || perfTimerAction || perfBatchRunning || perfOverallRunning) {
+            if (perfTimerRunning || perfTimerAction || perfBatchRunning || perfOverallRunning || perfCompleteBusy) {
                 alert('测试正在运行，请先停止后再清除数据');
                 return;
             }
@@ -9233,6 +9350,38 @@
                 document.getElementById('perfOverallStatus').textContent = data.message || '综合性能测试运行中';
                 if (data.message) {
                     perfOverallAppendOutput(data.message, data.stage === 'done' ? 'success' : 'info');
+                }
+            });
+
+            window.runtime.EventsOn('dev-command-output', (data) => {
+                if (!data || !data.line) return;
+                devAppendCommandOutput(data.line, data.level || 'normal');
+            });
+
+            window.runtime.EventsOn('perf-batch-progress', (data) => {
+                if (!data) return;
+                const statusText = document.getElementById('perfStatusText');
+                if (data.stage === 'info' && data.message) {
+                    perfAppendOutput(data.message, 'info');
+                } else if (data.stage === 'round_start') {
+                    if (statusText && !perfBatchStopping) {
+                        statusText.textContent = '批量启动测试中（第 ' + data.round + '/' + data.total + ' 轮）...';
+                    }
+                    if (data.message) perfAppendOutput(data.message, 'info');
+                } else if (data.stage === 'round_done' && data.run) {
+                    const run = data.run;
+                    const exists = run.resultDir && perfRecords.some(record => record.resultDir === run.resultDir);
+                    if (!exists) {
+                        perfRecords.push(perfRecordFromRun(run));
+                        perfRenderRecords();
+                    }
+                    perfAppendOutput(
+                        '第 ' + data.round + ' 轮: TotalTime=' + (run.totalTimeMs || '-') + ' ms, WaitTime=' + (run.waitTimeMs || '-') + ' ms, ' + (run.success ? '成功' : (run.message || '失败')),
+                        run.success ? 'success' : 'error'
+                    );
+                    if (run.reportFile) {
+                        perfAppendOutput('第 ' + data.round + ' 轮报告: ' + run.reportFile, 'info');
+                    }
                 }
             });
 

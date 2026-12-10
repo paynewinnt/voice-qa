@@ -81,6 +81,8 @@ type DeviceMetadata struct {
 	BuildFingerprint string          `json:"buildFingerprint"`
 	PhysicalSize     string          `json:"physicalSize"`
 	Density          string          `json:"density"`
+	OnlineCPUCores   int             `json:"onlineCpuCores,omitempty"`
+	OnlineCPUList    string          `json:"onlineCpuList,omitempty"`
 	Package          PackageMetadata `json:"package"`
 	APKPath          string          `json:"apkPath"`
 	APKSHA256        string          `json:"apkSha256"`
@@ -257,6 +259,8 @@ type RunError struct {
 type Protocol struct {
 	SchemaVersion           int        `json:"schemaVersion"`
 	CreatedAt               string     `json:"createdAt"`
+	HostOS                  string     `json:"hostOs,omitempty"`
+	ADBVersion              string     `json:"adbVersion,omitempty"`
 	Package                 string     `json:"package"`
 	Devices                 []string   `json:"devices"`
 	Rounds                  int        `json:"rounds"`

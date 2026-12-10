@@ -101,7 +101,7 @@ func (a *App) GenerateCompletePerformanceReport(request CompletePerformanceRepor
 			if d.Slug == "" || d.Slug == "." || d.Slug == ".." || strings.ContainsAny(d.Slug, "/\\:") {
 				return fail(fmt.Errorf("设备 %s 的证据子目录无效", d.Serial))
 			}
-			d.ResultDir = filepath.Join(canonical, d.Slug)
+			d.ResultDir = resolveDeviceEvidenceDir(canonical, d.Slug)
 		}
 		input.Sessions = append(input.Sessions, result)
 	}
@@ -130,6 +130,21 @@ func (a *App) GenerateCompletePerformanceReport(request CompletePerformanceRepor
 		return fail(fmt.Errorf("保存完整报告失败: %w", err))
 	}
 	return PerfAggregateReportResult{Success: true, Message: "完整 Markdown 报告已生成", ResultDir: dir, ReportFile: path}
+}
+
+func resolveDeviceEvidenceDir(canonical, slug string) string {
+	if strings.HasPrefix(slug, "device-") {
+		return filepath.Join(canonical, slug)
+	}
+	prefixed := filepath.Join(canonical, "device-"+slug)
+	if info, err := os.Stat(prefixed); err == nil && info.IsDir() {
+		return prefixed
+	}
+	direct := filepath.Join(canonical, slug)
+	if info, err := os.Stat(direct); err == nil && info.IsDir() {
+		return direct
+	}
+	return prefixed
 }
 
 func readPerformanceReportJSON(root, dir, name string, value any) (string, error) {

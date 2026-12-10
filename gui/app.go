@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -68,6 +69,7 @@ type App struct {
 	perfResult            *perfetto.LaunchResult
 	perfTimer             *time.Timer
 	perfBusy              bool
+	perfBatchCancel       context.CancelFunc
 	perfStartedAt         time.Time
 	perfRelease           func()
 	perfStopMu            sync.Mutex
@@ -100,6 +102,9 @@ type App struct {
 	installMu                  sync.Mutex
 	installCancel              context.CancelFunc
 	installSeq                 uint64
+	adbCmdMu                   sync.Mutex
+	adbCmdCancel               context.CancelFunc
+	adbCmdSeq                  uint64
 	logcatMu                   sync.RWMutex
 	lastLogcat                 *cachedLogcatSnapshot
 }
@@ -131,6 +136,7 @@ func (a *App) shutdown(ctx context.Context) {
 	a.cmdMu.Lock()
 	genCancel := generateCancel
 	playCancel := playCancel
+	perfBatchCancel := a.perfBatchCancel
 	perfSession := a.perfSession
 	perfLogcat := a.perfLogcat
 	manualRecorder := a.manualRecorder
@@ -139,6 +145,7 @@ func (a *App) shutdown(ctx context.Context) {
 		a.perfTimer.Stop()
 		a.perfTimer = nil
 	}
+	a.perfBatchCancel = nil
 	a.perfSession = nil
 	a.perfLogcat = nil
 	a.manualRecorder = nil
@@ -154,6 +161,10 @@ func (a *App) shutdown(ctx context.Context) {
 	installCancel := a.installCancel
 	a.installCancel = nil
 	a.installMu.Unlock()
+	a.adbCmdMu.Lock()
+	adbCmdCancel := a.adbCmdCancel
+	a.adbCmdCancel = nil
+	a.adbCmdMu.Unlock()
 	a.updateMu.Lock()
 	updateCancel := a.updateDownloadCancel
 	a.updateDownloadCancel = nil
@@ -165,11 +176,17 @@ func (a *App) shutdown(ctx context.Context) {
 	if playCancel != nil {
 		playCancel()
 	}
+	if perfBatchCancel != nil {
+		perfBatchCancel()
+	}
 	if screenshotCancel != nil {
 		screenshotCancel()
 	}
 	if installCancel != nil {
 		installCancel()
+	}
+	if adbCmdCancel != nil {
+		adbCmdCancel()
 	}
 	if updateCancel != nil {
 		updateCancel()
@@ -1345,10 +1362,19 @@ func (a *App) InstallApk(serial, apkPath string) InstallApkResult {
 
 // AdbCommandResult ADB 命令执行结果
 type AdbCommandResult struct {
-	Success bool   `json:"success"`
-	Message string `json:"message"`
-	Command string `json:"command"`
-	Output  string `json:"output"`
+	Success  bool   `json:"success"`
+	Canceled bool   `json:"canceled,omitempty"`
+	TimedOut bool   `json:"timedOut,omitempty"`
+	Streamed bool   `json:"streamed,omitempty"`
+	Message  string `json:"message"`
+	Command  string `json:"command"`
+	Output   string `json:"output"`
+}
+
+// AdbCommandOutputEvent ADB 自定义命令执行时的实时输出行事件。
+type AdbCommandOutputEvent struct {
+	Line  string `json:"line"`
+	Level string `json:"level,omitempty"`
 }
 
 // LogcatQueryOptions logcat 查询选项。
@@ -1470,6 +1496,118 @@ type ManualRecordingResult struct {
 }
 
 // RunAdbCommand 执行 adb 命令，adb 仅使用程序目录或当前目录下的 adb/adb.exe
+var adbCommandDefaultTimeout = 60 * time.Second
+
+const maxAdbCommandOutputBytes = 512 * 1024
+
+type adbOutputStreamer struct {
+	mu        sync.Mutex
+	buf       bytes.Buffer
+	pending   string
+	truncated bool
+	maxBytes  int
+	emitted   int
+	onLine    func(string)
+}
+
+func newAdbOutputStreamer(maxBytes int, onLine func(string)) *adbOutputStreamer {
+	return &adbOutputStreamer{
+		maxBytes: maxBytes,
+		onLine:   onLine,
+	}
+}
+
+func (s *adbOutputStreamer) Write(p []byte) (int, error) {
+	var lines []string
+	s.mu.Lock()
+	if s.buf.Len() < s.maxBytes {
+		remain := s.maxBytes - s.buf.Len()
+		if len(p) <= remain {
+			s.buf.Write(p)
+		} else {
+			s.buf.Write(p[:remain])
+			s.truncated = true
+		}
+	} else {
+		s.truncated = true
+	}
+	if s.onLine != nil {
+		chunk := strings.ReplaceAll(string(p), "\r\n", "\n")
+		chunk = strings.ReplaceAll(chunk, "\r", "\n")
+		s.pending += chunk
+		for {
+			idx := strings.IndexByte(s.pending, '\n')
+			if idx < 0 {
+				break
+			}
+			line := strings.TrimSpace(s.pending[:idx])
+			s.pending = s.pending[idx+1:]
+			if line != "" {
+				lines = append(lines, line)
+				s.emitted++
+			}
+		}
+	}
+	s.mu.Unlock()
+	for _, line := range lines {
+		s.onLine(line)
+	}
+	return len(p), nil
+}
+
+func (s *adbOutputStreamer) Flush() {
+	var last string
+	s.mu.Lock()
+	if s.onLine != nil {
+		last = strings.TrimSpace(s.pending)
+		s.pending = ""
+		if last != "" {
+			s.emitted++
+		}
+	}
+	s.mu.Unlock()
+	if last != "" {
+		s.onLine(last)
+	}
+}
+
+func (s *adbOutputStreamer) String() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := strings.TrimSpace(s.buf.String())
+	if s.truncated {
+		out += "\n...(输出超过 512 KiB，已截断)"
+	}
+	return out
+}
+
+func (s *adbOutputStreamer) EmittedCount() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.emitted
+}
+
+func (a *App) emitAdbCommandLine(line, level string) {
+	if a.ctx != nil && strings.TrimSpace(line) != "" {
+		runtime.EventsEmit(a.ctx, "dev-command-output", AdbCommandOutputEvent{
+			Line:  line,
+			Level: level,
+		})
+	}
+}
+
+// CancelAdbCommand 停止当前正在执行的自定义 ADB 命令。
+func (a *App) CancelAdbCommand() bool {
+	a.adbCmdMu.Lock()
+	cancel := a.adbCmdCancel
+	a.adbCmdMu.Unlock()
+	if cancel == nil {
+		return false
+	}
+	cancel()
+	return true
+}
+
 func (a *App) RunAdbCommand(serial, commandText string) AdbCommandResult {
 	commandText = strings.TrimSpace(commandText)
 	if commandText == "" {
@@ -1491,9 +1629,28 @@ func (a *App) RunAdbCommand(serial, commandText string) AdbCommandResult {
 		return AdbCommandResult{Success: false, Message: "请输入 adb 后面的命令参数"}
 	}
 
+	a.adbCmdMu.Lock()
+	if a.adbCmdCancel != nil {
+		a.adbCmdMu.Unlock()
+		return AdbCommandResult{Success: false, Message: "当前已有 ADB 命令在执行，请先点击“停止执行”"}
+	}
+	runCtx, cancel := context.WithCancel(context.Background())
+	a.adbCmdSeq++
+	seq := a.adbCmdSeq
+	a.adbCmdCancel = cancel
+	a.adbCmdMu.Unlock()
+	defer func() {
+		cancel()
+		a.adbCmdMu.Lock()
+		if a.adbCmdSeq == seq {
+			a.adbCmdCancel = nil
+		}
+		a.adbCmdMu.Unlock()
+	}()
+
 	if serial != "" && !hasAdbTargetArg(args) {
 		args = append([]string{"-s", serial}, args...)
-		return runAdbCommandArgs(args)
+		return a.runAdbCommandArgsContext(runCtx, args)
 	}
 
 	if serial == "" && !hasAdbTargetArg(args) && shouldAutoTargetAdbCommand(args) {
@@ -1502,56 +1659,118 @@ func (a *App) RunAdbCommand(serial, commandText string) AdbCommandResult {
 			switch len(devices) {
 			case 1:
 				args = append([]string{"-s", devices[0]}, args...)
-				return runAdbCommandArgs(args)
+				return a.runAdbCommandArgsContext(runCtx, args)
 			default:
 				if len(devices) > 1 {
-					return runAdbCommandForDevices(devices, args)
+					return a.runAdbCommandForDevicesContext(runCtx, devices, args)
 				}
 			}
 		}
 	}
 
-	return runAdbCommandArgs(args)
+	return a.runAdbCommandArgsContext(runCtx, args)
 }
 
 func runAdbCommandArgs(args []string) AdbCommandResult {
-	cmd := adb.Command(args...)
-	hideConsoleWindow(cmd)
-	output, err := cmd.CombinedOutput()
-	outStr := strings.TrimSpace(string(output))
+	return (&App{}).runAdbCommandArgsContext(context.Background(), args)
+}
+
+func (a *App) runAdbCommandArgsContext(ctx context.Context, args []string) AdbCommandResult {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	timeout := adbCommandDefaultTimeout
+	if timeout <= 0 {
+		timeout = 60 * time.Second
+	}
 	displayCmd := "adb " + strings.Join(args, " ")
+	a.emitAdbCommandLine("$ "+displayCmd, "info")
+
+	cmdCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+
+	var onLine func(string)
+	if a.ctx != nil {
+		onLine = func(line string) {
+			a.emitAdbCommandLine(line, "normal")
+		}
+	}
+	streamer := newAdbOutputStreamer(maxAdbCommandOutputBytes, onLine)
+
+	cmd := adb.CommandContext(cmdCtx, args...)
+	hideConsoleWindow(cmd)
+	cmd.WaitDelay = 2 * time.Second
+	cmd.Stdout = streamer
+	cmd.Stderr = streamer
+
+	err := cmd.Run()
+	streamer.Flush()
+
+	outStr := streamer.String()
+	streamed := a.ctx != nil
 
 	if err != nil {
+		if ctx.Err() != nil {
+			return AdbCommandResult{
+				Success:  false,
+				Canceled: true,
+				Streamed: streamed,
+				Message:  "命令已手动停止",
+				Command:  displayCmd,
+				Output:   outStr,
+			}
+		}
+		if errors.Is(cmdCtx.Err(), context.DeadlineExceeded) {
+			return AdbCommandResult{
+				Success:  false,
+				TimedOut: true,
+				Streamed: streamed,
+				Message:  fmt.Sprintf("命令执行超时（%s），已自动停止（如 ping/top/logcat 等持续输出命令请加次数限制，或随时点击“停止执行”）", timeout),
+				Command:  displayCmd,
+				Output:   outStr,
+			}
+		}
 		message := err.Error()
 		if outStr != "" {
 			message = outStr
 		}
 		return AdbCommandResult{
-			Success: false,
-			Message: message,
-			Command: displayCmd,
-			Output:  outStr,
+			Success:  false,
+			Streamed: streamed,
+			Message:  message,
+			Command:  displayCmd,
+			Output:   outStr,
 		}
 	}
 
 	if outStr == "" {
 		outStr = "(无输出)"
+		a.emitAdbCommandLine(outStr, "normal")
 	}
 
 	return AdbCommandResult{
-		Success: true,
-		Message: "命令执行成功",
-		Command: displayCmd,
-		Output:  outStr,
+		Success:  true,
+		Streamed: streamed,
+		Message:  "命令执行成功",
+		Command:  displayCmd,
+		Output:   outStr,
 	}
 }
 
-func runAdbCommandForDevices(devices []string, args []string) AdbCommandResult {
+func (a *App) runAdbCommandForDevicesContext(ctx context.Context, devices []string, args []string) AdbCommandResult {
 	var output strings.Builder
 	successCount := 0
+	canceled := false
+	timedOut := false
+	streamed := a.ctx != nil
 	for i, device := range devices {
+		if ctx.Err() != nil {
+			canceled = true
+			break
+		}
+		a.emitAdbCommandLine(fmt.Sprintf("===== %s =====", device), "info")
 		deviceArgs := append([]string{"-s", device}, args...)
-		result := runAdbCommandArgs(deviceArgs)
+		result := a.runAdbCommandArgsContext(ctx, deviceArgs)
 		if i > 0 {
 			output.WriteString("\n\n")
 		}
@@ -1567,19 +1786,33 @@ func runAdbCommandForDevices(devices []string, args []string) AdbCommandResult {
 		} else if result.Message != "" && !strings.Contains(result.Output, result.Message) {
 			fmt.Fprintf(&output, "\n%s", result.Message)
 		}
+		if result.Canceled {
+			canceled = true
+			break
+		}
+		if result.TimedOut {
+			timedOut = true
+		}
 	}
 
-	success := successCount == len(devices)
+	success := !canceled && successCount == len(devices)
 	message := fmt.Sprintf("已对 %d 台设备执行命令", len(devices))
-	if !success {
+	if canceled {
+		message = fmt.Sprintf("命令已手动停止（已完成 %d/%d 台设备）", successCount, len(devices))
+	} else if timedOut {
+		message = fmt.Sprintf("部分设备命令执行超时（%d/%d 成功）", successCount, len(devices))
+	} else if !success {
 		message = fmt.Sprintf("部分设备执行失败：%d/%d 成功", successCount, len(devices))
 	}
 
 	return AdbCommandResult{
-		Success: success,
-		Message: message,
-		Command: "adb " + strings.Join(args, " ") + "  # auto all devices",
-		Output:  strings.TrimSpace(output.String()),
+		Success:  success,
+		Canceled: canceled,
+		TimedOut: timedOut,
+		Streamed: streamed,
+		Message:  message,
+		Command:  "adb " + strings.Join(args, " ") + "  # auto all devices",
+		Output:   strings.TrimSpace(output.String()),
 	}
 }
 
@@ -3958,6 +4191,13 @@ func newPerfLaunchCommand(serial string, target PerfLaunchTarget) *exec.Cmd {
 	return adb.Command(args...)
 }
 
+func newPerfLaunchCommandContext(ctx context.Context, serial string, target PerfLaunchTarget) *exec.Cmd {
+	args := append([]string{"-s", serial}, adb.ShellArgs(perfLaunchArgs(target)[1:]...)...)
+	cmd := adb.CommandContext(ctx, args...)
+	cmd.WaitDelay = 2 * time.Second
+	return cmd
+}
+
 // VerifyPackageLaunch executes the configured public entry and reports the
 // foreground Activity reached after the app has settled.
 func (a *App) VerifyPackageLaunch(serial string, target PerfLaunchTarget, opts PackageLaunchVerificationOptions) PackageLaunchVerificationResult {
@@ -4441,6 +4681,7 @@ type PerfBatchOptions struct {
 
 type PerfBatchResult struct {
 	Success     bool                    `json:"success"`
+	Canceled    bool                    `json:"canceled,omitempty"`
 	Message     string                  `json:"message"`
 	ResultDir   string                  `json:"resultDir"`
 	Runs        []perfetto.LaunchResult `json:"runs"`
@@ -4450,6 +4691,15 @@ type PerfBatchResult struct {
 	StdTotalMS  float64                 `json:"stdTotalMs"`
 	MinTotalMS  int                     `json:"minTotalMs"`
 	MaxTotalMS  int                     `json:"maxTotalMs"`
+}
+
+// PerfBatchProgressEvent 批量冷启动测试每轮进度与单轮结果事件。
+type PerfBatchProgressEvent struct {
+	Stage   string                 `json:"stage"`
+	Round   int                    `json:"round"`
+	Total   int                    `json:"total"`
+	Message string                 `json:"message"`
+	Run     *perfetto.LaunchResult `json:"run,omitempty"`
 }
 
 type PerfAggregateReportResult struct {
@@ -4508,6 +4758,83 @@ type PerfettoStopResult struct {
 	Capability      perfetto.CapabilityResult `json:"capability"`
 }
 
+const (
+	perfForceStopTimeout  = 15 * time.Second
+	perfClearDataTimeout  = 20 * time.Second
+	perfSingleLaunchWait  = 60 * time.Second
+	perfQuickLaunchWait   = 30 * time.Second
+)
+
+var perfBatchLaunchTimeout = 30 * time.Second
+
+func (a *App) isManualRecordingDevice(serial string) bool {
+	serial = strings.TrimSpace(serial)
+	if serial == "" {
+		return false
+	}
+	a.cmdMu.Lock()
+	defer a.cmdMu.Unlock()
+	return a.manualRecorder != nil && strings.EqualFold(strings.TrimSpace(a.manualRecordSerial), serial)
+}
+
+func (a *App) emitPerfBatchProgress(event PerfBatchProgressEvent) {
+	if a.ctx != nil {
+		runtime.EventsEmit(a.ctx, "perf-batch-progress", event)
+	}
+}
+
+func runPerfADBShellCommand(ctx context.Context, timeout time.Duration, serial string, shellArgs ...string) (string, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	cmdCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	args := append([]string{"-s", serial}, adb.ShellArgs(shellArgs...)...)
+	cmd := adb.CommandContext(cmdCtx, args...)
+	hideConsoleWindow(cmd)
+	cmd.WaitDelay = 2 * time.Second
+	output, err := cmd.CombinedOutput()
+	if err != nil {
+		if ctx.Err() != nil {
+			return string(output), ctx.Err()
+		}
+		if errors.Is(cmdCtx.Err(), context.DeadlineExceeded) {
+			return string(output), fmt.Errorf("命令执行超时（%s）: %w", timeout, context.DeadlineExceeded)
+		}
+	}
+	return string(output), err
+}
+
+func perfSleepContext(ctx context.Context, d time.Duration) bool {
+	if d <= 0 {
+		return ctx == nil || ctx.Err() == nil
+	}
+	if ctx == nil {
+		time.Sleep(d)
+		return true
+	}
+	timer := time.NewTimer(d)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return false
+	case <-timer.C:
+		return true
+	}
+}
+
+// CancelPerfLaunchBatch 取消正在运行的批量冷启动测试。
+func (a *App) CancelPerfLaunchBatch() bool {
+	a.cmdMu.Lock()
+	cancel := a.perfBatchCancel
+	a.cmdMu.Unlock()
+	if cancel == nil {
+		return false
+	}
+	cancel()
+	return true
+}
+
 // PerfLaunchActivity 启动 Activity 并返回 am start -W 的输出
 func (a *App) PerfLaunchActivity(serial, component string) PerfLaunchResult {
 	serial = strings.TrimSpace(serial)
@@ -4524,13 +4851,19 @@ func (a *App) PerfLaunchActivity(serial, component string) PerfLaunchResult {
 	startTime := time.Now()
 	timestamp := startTime.Format("2006-01-02 15:04:05.000")
 
-	cmd := newPerfLaunchCommand(serial, target)
+	launchCtx, cancel := context.WithTimeout(context.Background(), perfQuickLaunchWait)
+	defer cancel()
+	cmd := newPerfLaunchCommandContext(launchCtx, serial, target)
 	hideConsoleWindow(cmd)
 	output, err := cmd.CombinedOutput()
 	if err != nil {
+		msg := fmt.Sprintf("启动失败: %v", err)
+		if errors.Is(launchCtx.Err(), context.DeadlineExceeded) {
+			msg = fmt.Sprintf("启动等待超时（%s）", perfQuickLaunchWait)
+		}
 		return PerfLaunchResult{
 			Success:       false,
-			Message:       fmt.Sprintf("启动失败: %v", err),
+			Message:       msg,
 			Output:        string(output),
 			Timestamp:     timestamp,
 			LaunchCommand: launchCommand,
@@ -4582,6 +4915,17 @@ func (a *App) PerfRunLaunchBatch(serial string, target PerfLaunchTarget, opts Pe
 	}
 	defer release()
 
+	batchCtx, cancel := context.WithCancel(context.Background())
+	a.cmdMu.Lock()
+	a.perfBatchCancel = cancel
+	a.cmdMu.Unlock()
+	defer func() {
+		cancel()
+		a.cmdMu.Lock()
+		a.perfBatchCancel = nil
+		a.cmdMu.Unlock()
+	}()
+
 	batchDir := filepath.Join(a.resolvedOutputDir(), "perf", "batch-"+time.Now().Format("20060102-150405")+"-"+fmt.Sprint(time.Now().UnixNano()))
 	if err := os.MkdirAll(batchDir, 0755); err != nil {
 		return PerfBatchResult{Success: false, Message: fmt.Sprintf("创建批量结果目录失败: %v", err)}
@@ -4596,28 +4940,66 @@ func (a *App) PerfRunLaunchBatch(serial string, target PerfLaunchTarget, opts Pe
 		Runs:      make([]perfetto.LaunchResult, 0, opts.Count),
 	}
 
+	if a.isManualRecordingDevice(serial) {
+		a.emitPerfBatchProgress(PerfBatchProgressEvent{
+			Stage:   "info",
+			Total:   opts.Count,
+			Message: "检测到当前设备正在录屏，已自动启用录屏兼容模式（跳过 logcat -c 改用增量采集，并开启单轮超时保护）",
+		})
+	}
+
 	for i := 1; i <= opts.Count; i++ {
+		if batchCtx.Err() != nil {
+			result.Canceled = true
+			break
+		}
+		a.emitPerfBatchProgress(PerfBatchProgressEvent{
+			Stage:   "round_start",
+			Round:   i,
+			Total:   opts.Count,
+			Message: fmt.Sprintf("第 %d/%d 轮：准备环境并执行冷启动...", i, opts.Count),
+		})
 		runDir := filepath.Join(batchDir, fmt.Sprintf("run-%02d", i))
-		run := a.runLaunchBatchOnce(serial, target, packageName, runDir, opts, i)
+		run, canceled := a.runLaunchBatchOnce(batchCtx, serial, target, packageName, runDir, opts, i)
+		if canceled {
+			result.Canceled = true
+			break
+		}
 		result.Runs = append(result.Runs, run)
 		if run.Success {
 			result.Successes++
 		}
+		runCopy := run
+		a.emitPerfBatchProgress(PerfBatchProgressEvent{
+			Stage:   "round_done",
+			Round:   i,
+			Total:   opts.Count,
+			Message: run.Message,
+			Run:     &runCopy,
+		})
 		if i < opts.Count && opts.IntervalSeconds > 0 {
-			time.Sleep(time.Duration(opts.IntervalSeconds) * time.Second)
+			if !perfSleepContext(batchCtx, time.Duration(opts.IntervalSeconds)*time.Second) {
+				result.Canceled = true
+				break
+			}
 		}
 	}
 
 	fillBatchStats(&result)
-	result.Success = result.Successes == len(result.Runs)
-	if !result.Success {
-		result.Message = fmt.Sprintf("批量启动测试完成，%d/%d 成功", result.Successes, len(result.Runs))
+	if result.Canceled {
+		result.Success = false
+		result.Message = fmt.Sprintf("批量启动测试已停止（已完成 %d/%d 轮，成功 %d 轮）", len(result.Runs), opts.Count, result.Successes)
+	} else {
+		result.Success = len(result.Runs) > 0 && result.Successes == len(result.Runs)
+		if !result.Success {
+			result.Message = fmt.Sprintf("批量启动测试完成，%d/%d 成功", result.Successes, len(result.Runs))
+		}
 	}
 	_ = saveJSON(filepath.Join(batchDir, "summary.json"), result)
 	return result
 }
 
-func (a *App) runLaunchBatchOnce(serial string, target PerfLaunchTarget, packageName, resultDir string, opts PerfBatchOptions, index int) perfetto.LaunchResult {
+func (a *App) runLaunchBatchOnce(ctx context.Context, serial string, target PerfLaunchTarget, packageName, resultDir string, opts PerfBatchOptions, index int) (perfetto.LaunchResult, bool) {
 	_ = os.MkdirAll(resultDir, 0755)
 	startTime := time.Now()
 	result := perfetto.LaunchResult{
@@ -4638,28 +5020,41 @@ func (a *App) runLaunchBatchOnce(serial string, target PerfLaunchTarget, package
 
 	var prep strings.Builder
 	if opts.ForceStop || opts.ClearData {
-		cmd := adb.Command("-s", serial, "shell", "am", "force-stop", packageName)
-		hideConsoleWindow(cmd)
-		out, err := cmd.CombinedOutput()
-		fmt.Fprintf(&prep, "$ am force-stop %s\n%s\n", packageName, string(out))
+		out, err := runPerfADBShellCommand(ctx, perfForceStopTimeout, serial, "am", "force-stop", packageName)
+		fmt.Fprintf(&prep, "$ am force-stop %s\n%s\n", packageName, out)
 		if err != nil {
 			fmt.Fprintf(&prep, "force-stop error: %v\n", err)
+			if ctx.Err() != nil {
+				_ = os.WriteFile(filepath.Join(resultDir, "prep.txt"), []byte(prep.String()), 0644)
+				return result, true
+			}
 		}
 	}
 	if opts.ClearData {
-		cmd := adb.Command("-s", serial, "shell", "pm", "clear", packageName)
-		hideConsoleWindow(cmd)
-		out, err := cmd.CombinedOutput()
-		fmt.Fprintf(&prep, "$ pm clear %s\n%s\n", packageName, string(out))
+		out, err := runPerfADBShellCommand(ctx, perfClearDataTimeout, serial, "pm", "clear", packageName)
+		fmt.Fprintf(&prep, "$ pm clear %s\n%s\n", packageName, out)
 		if err != nil {
 			fmt.Fprintf(&prep, "pm clear error: %v\n", err)
+			if ctx.Err() != nil {
+				_ = os.WriteFile(filepath.Join(resultDir, "prep.txt"), []byte(prep.String()), 0644)
+				return result, true
+			}
 		}
 	}
 	if prep.Len() > 0 {
 		_ = os.WriteFile(filepath.Join(resultDir, "prep.txt"), []byte(prep.String()), 0644)
 	}
 
-	logcatSession, logcatErr := perfetto.StartLogcat(serial, resultDir)
+	recordingActive := a.isManualRecordingDevice(serial)
+	logcatSession, logcatErr := perfetto.StartLogcatContext(ctx, serial, resultDir, perfetto.StartLogcatOptions{
+		SkipClear: recordingActive,
+	})
+	if ctx.Err() != nil {
+		if logcatSession != nil {
+			_ = logcatSession.Stop()
+		}
+		return result, true
+	}
 	if logcatErr == nil {
 		result.LogcatFile = logcatSession.LogFile
 	} else {
@@ -4683,16 +5078,64 @@ func (a *App) runLaunchBatchOnce(serial string, target PerfLaunchTarget, package
 		}
 	}
 
-	cmd := newPerfLaunchCommand(serial, target)
+	if !(opts.ForceStop || opts.ClearData) {
+		if running, checked := isPackageRunningBeforeLaunchContext(ctx, serial, packageName); checked && !running {
+			result.ProcessNotRunningBefore = true
+		}
+		if ctx.Err() != nil {
+			if logcatSession != nil {
+				_ = logcatSession.Stop()
+			}
+			if session != nil {
+				_, _ = session.StopAndPull()
+			}
+			return result, true
+		}
+	}
+
+	launchTimeout := perfBatchLaunchTimeout
+	if launchTimeout <= 0 {
+		launchTimeout = 30 * time.Second
+	}
+	launchCtx, cancelLaunch := context.WithTimeout(ctx, launchTimeout)
+	cmd := newPerfLaunchCommandContext(launchCtx, serial, target)
 	hideConsoleWindow(cmd)
+	startTime = time.Now()
+	result.Timestamp = startTime.Format("2006-01-02 15:04:05.000")
 	output, launchErr := cmd.CombinedOutput()
+	launchTimedOut := errors.Is(launchCtx.Err(), context.DeadlineExceeded)
+	cancelLaunch()
+
+	if ctx.Err() != nil {
+		if logcatSession != nil {
+			_ = logcatSession.Stop()
+		}
+		if session != nil {
+			_, _ = session.StopAndPull()
+		}
+		return result, true
+	}
+
 	rawOutput := string(output)
 	result.RawOutput = rawOutput
 	result.ThisTimeMS, result.TotalTimeMS, result.WaitTimeMS = perfetto.ParseAmStartOutput(rawOutput)
+	result.LaunchState = perfetto.ParseAmStartLaunchState(rawOutput)
 	_ = perfetto.SaveAmStartOutput(resultDir, rawOutput)
 
-	if opts.PostLaunchCaptureSeconds > 0 {
-		time.Sleep(time.Duration(opts.PostLaunchCaptureSeconds) * time.Second)
+	captureWait := time.Duration(opts.PostLaunchCaptureSeconds) * time.Second
+	if launchTimedOut && captureWait > 2*time.Second {
+		captureWait = 2 * time.Second
+	}
+	if captureWait > 0 {
+		if !perfSleepContext(ctx, captureWait) {
+			if logcatSession != nil {
+				_ = logcatSession.Stop()
+			}
+			if session != nil {
+				_, _ = session.StopAndPull()
+			}
+			return result, true
+		}
 	}
 	if logcatSession != nil {
 		_ = logcatSession.Stop()
@@ -4713,7 +5156,15 @@ func (a *App) runLaunchBatchOnce(serial string, target PerfLaunchTarget, package
 
 	if launchErr != nil {
 		result.Success = false
-		result.Message = fmt.Sprintf("启动失败: %v", launchErr)
+		if launchTimedOut {
+			if recordingActive || a.isManualRecordingDevice(serial) {
+				result.Message = fmt.Sprintf("启动等待超时（%s）：设备正在录屏可能导致 am start -W 阻塞", launchTimeout)
+			} else {
+				result.Message = fmt.Sprintf("启动等待超时（%s）", launchTimeout)
+			}
+		} else {
+			result.Message = fmt.Sprintf("启动失败: %v", launchErr)
+		}
 	} else {
 		result.Success = true
 		result.Message = "启动成功"
@@ -4722,7 +5173,40 @@ func (a *App) runLaunchBatchOnce(serial string, target PerfLaunchTarget, package
 	result.StopReason = "batch"
 	result.CaptureDurationMS = time.Since(startTime).Milliseconds()
 	_ = perfetto.SaveMetadata(resultDir, result)
-	return result
+	return result, false
+}
+
+// isPackageRunningBeforeLaunch 在未勾选 force-stop 时检查目标包名进程是否在运行，用于识别手动清缓存/杀进程后的真实冷启动。
+func isPackageRunningBeforeLaunch(serial, packageName string) (running bool, checked bool) {
+	return isPackageRunningBeforeLaunchContext(context.Background(), serial, packageName)
+}
+
+func isPackageRunningBeforeLaunchContext(parent context.Context, serial, packageName string) (running bool, checked bool) {
+	packageName = strings.TrimSpace(packageName)
+	if serial == "" || packageName == "" {
+		return false, false
+	}
+	if parent == nil {
+		parent = context.Background()
+	}
+	ctx, cancel := context.WithTimeout(parent, 3*time.Second)
+	defer cancel()
+	cmd := adb.CommandContext(ctx, append([]string{"-s", serial}, adb.ShellArgs("pidof", packageName)...)...)
+	hideConsoleWindow(cmd)
+	cmd.WaitDelay = time.Second
+	output, err := cmd.CombinedOutput()
+	if ctx.Err() != nil {
+		return false, false
+	}
+	trimmed := strings.TrimSpace(string(output))
+	if err == nil {
+		return trimmed != "", true
+	}
+	var exitErr *exec.ExitError
+	if errors.As(err, &exitErr) && exitErr.ExitCode() == 1 && trimmed == "" {
+		return false, true
+	}
+	return false, false
 }
 
 // PerfStartLaunchTrace 开始启动计时：可选启动 Perfetto，并执行 am start -W。
@@ -4768,24 +5252,24 @@ func (a *App) PerfStartLaunchTrace(serial string, target PerfLaunchTarget, opts 
 		Timestamp:        startTime.Format("2006-01-02 15:04:05.000"),
 	}
 	if opts.ForceStop {
-		cmd := adb.Command("-s", serial, "shell", "am", "force-stop", packageName)
-		hideConsoleWindow(cmd)
-		output, stopErr := cmd.CombinedOutput()
-		prep := fmt.Sprintf("$ adb -s %s shell am force-stop %s\n%s", serial, packageName, string(output))
+		output, stopErr := runPerfADBShellCommand(context.Background(), perfForceStopTimeout, serial, "am", "force-stop", packageName)
+		prep := fmt.Sprintf("$ adb -s %s shell am force-stop %s\n%s", serial, packageName, output)
 		_ = os.WriteFile(filepath.Join(resultDir, "prep.txt"), []byte(prep), 0644)
 		if stopErr != nil {
-			result.RawOutput = string(output)
+			result.RawOutput = output
 			result.Message = fmt.Sprintf("启动前 force-stop 失败: %v", stopErr)
 			_ = perfetto.SaveMetadata(resultDir, *result)
 			return PerfettoStartResult{
 				Success:       false,
 				Message:       result.Message,
-				Output:        string(output),
+				Output:        output,
 				Timestamp:     result.Timestamp,
 				ResultDir:     resultDir,
 				LaunchCommand: result.LaunchCommand,
 			}
 		}
+	} else if running, checked := isPackageRunningBeforeLaunch(serial, packageName); checked && !running {
+		result.ProcessNotRunningBefore = true
 	}
 
 	perfOpts := perfetto.NormalizeOptions(perfetto.Options{
@@ -4794,7 +5278,9 @@ func (a *App) PerfStartLaunchTrace(serial string, target PerfLaunchTarget, opts 
 		BufferSizeMB:       opts.BufferSizeMB,
 	})
 
-	logcatSession, err := perfetto.StartLogcat(serial, resultDir)
+	logcatSession, err := perfetto.StartLogcatContext(context.Background(), serial, resultDir, perfetto.StartLogcatOptions{
+		SkipClear: a.isManualRecordingDevice(serial),
+	})
 	if err != nil {
 		result.Message = err.Error()
 		_ = perfetto.SaveMetadata(resultDir, *result)
@@ -4816,9 +5302,9 @@ func (a *App) PerfStartLaunchTrace(serial string, target PerfLaunchTarget, opts 
 		result.Capability = session.Capability
 	}
 
-	launchCtx, cancelLaunch := context.WithTimeout(context.Background(), 60*time.Second)
+	launchCtx, cancelLaunch := context.WithTimeout(context.Background(), perfSingleLaunchWait)
 	defer cancelLaunch()
-	cmd := adb.CommandContext(launchCtx, append([]string{"-s", serial}, adb.ShellArgs(perfLaunchArgs(target)[1:]...)...)...)
+	cmd := newPerfLaunchCommandContext(launchCtx, serial, target)
 	hideConsoleWindow(cmd)
 	startTime = time.Now()
 	result.Timestamp = startTime.Format("2006-01-02 15:04:05.000")
@@ -4830,6 +5316,7 @@ func (a *App) PerfStartLaunchTrace(serial string, target PerfLaunchTarget, opts 
 	result.ThisTimeMS = thisTime
 	result.TotalTimeMS = totalTime
 	result.WaitTimeMS = waitTime
+	result.LaunchState = perfetto.ParseAmStartLaunchState(rawOutput)
 	_ = perfetto.SaveAmStartOutput(resultDir, rawOutput)
 
 	if launchErr != nil {

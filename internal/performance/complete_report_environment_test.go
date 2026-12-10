@@ -96,3 +96,54 @@ func TestReadCompleteEvidenceRejectsUnsafeAndOversizedFiles(t *testing.T) {
 		t.Fatal("directory accepted as evidence")
 	}
 }
+
+func TestCompleteReportEnvironmentDisplaysCollectedHostADBAndCPUCores(t *testing.T) {
+	input := completeReportFixture()
+	root := t.TempDir()
+	input.Sessions[0].ResultDir = root
+	input.Sessions[0].Protocol.HostOS = "Windows 10.0.22631 (amd64)"
+	input.Sessions[0].Protocol.ADBVersion = "Android Debug Bridge version 1.0.41 (Version 37.0.0-123456)"
+	input.Sessions[0].Results[0].Metadata.OnlineCPUCores = 4
+	input.Sessions[0].Results[0].Metadata.OnlineCPUList = "0-3"
+
+	for i := range input.Sessions[0].Results {
+		d := &input.Sessions[0].Results[i]
+		d.ResultDir = filepath.Join(root, "device-"+d.Metadata.Model)
+		if err := os.MkdirAll(d.ResultDir, 0755); err != nil {
+			t.Fatal(err)
+		}
+		if i == 1 {
+			if err := os.WriteFile(filepath.Join(d.ResultDir, "cpu-online.txt"), []byte("0,2-3\n"), 0644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if i == 2 {
+			if err := os.WriteFile(filepath.Join(d.ResultDir, "cpu-online.txt"), []byte("nproc: 8\n"), 0644); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	report, err := BuildCompleteReport(input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"采集主机系统：Windows 10.0.22631 (amd64)",
+		"ADB 版本：Android Debug Bridge version 1.0.41 (Version 37.0.0-123456)",
+		"| 在线 CPU 核心数 | 4 核（0-3） | 3 核（0,2-3） | 8 核 |",
+	} {
+		if !strings.Contains(report, want) {
+			t.Errorf("missing %q\n%s", want, report)
+		}
+	}
+	if got := formatADBVersionOutput("Android Debug Bridge version 1.0.41\nVersion 37.0.0-14957704\nInstalled as D:\\adb\\adb.exe\n"); got != "Android Debug Bridge version 1.0.41 (Version 37.0.0-14957704)" {
+		t.Fatalf("unexpected formatted adb version: %q", got)
+	}
+	if cores, list := parseOnlineCPUList("0-3"); cores != 4 || list != "0-3" {
+		t.Fatalf("unexpected online cpu list: %d %q", cores, list)
+	}
+	if cores, list := parseOnlineCPUEvidence("nproc: 6\n"); cores != 6 || list != "" {
+		t.Fatalf("unexpected nproc parse: %d %q", cores, list)
+	}
+}
+

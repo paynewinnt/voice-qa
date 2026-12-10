@@ -156,3 +156,93 @@ func TestCompletePerformanceReportKeepsLaunchConditionsSeparate(t *testing.T) {
 		t.Fatal("launch grouping or legacy manual timing lost")
 	}
 }
+
+func TestGenerateCompletePerformanceReportResolvesDevicePrefixedEvidenceDirAndColdStart(t *testing.T) {
+	app := NewApp()
+	app.cfg = config.DefaultConfig()
+	app.cfg.OutputDir = t.TempDir()
+
+	sessionDir := filepath.Join(app.cfg.OutputDir, "performance", "performance-20261210-144452")
+	slug1 := "192-168-31-124-5555"
+	slug2 := "192-168-31-80-5555"
+	for _, slug := range []string{slug1, slug2} {
+		devDir := filepath.Join(sessionDir, "device-"+slug)
+		if err := os.MkdirAll(devDir, 0755); err != nil {
+			t.Fatal(err)
+		}
+		for name, content := range map[string]string{
+			"getprop.txt":      "[ro.board.platform]: [rk356x]\n[ro.product.cpu.abi]: [armeabi-v7a]\n",
+			"proc-meminfo.txt": "MemTotal: 2097152 kB\nMemAvailable: 524288 kB\nSwapTotal: 1048576 kB\nSwapFree: 524288 kB\n",
+			"cpu-online.txt":   "0-3\n",
+		} {
+			if err := os.WriteFile(filepath.Join(devDir, name), []byte(content), 0644); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+
+	session := performance.Result{
+		Protocol: performance.Protocol{
+			Package:    "com.example.app",
+			HostOS:     "Windows 10.0.22631 (amd64)",
+			ADBVersion: "Android Debug Bridge version 1.0.41 (Version 37.0.0)",
+			Devices:    []string{"192.168.31.124:5555", "192.168.31.80:5555"},
+			Thresholds: performance.DefaultThresholds(),
+		},
+		Results: []performance.DeviceResult{
+			{Serial: "192.168.31.124:5555", Slug: slug1, Metadata: performance.DeviceMetadata{Serial: "192.168.31.124:5555", Model: "SK-L1001"}},
+			{Serial: "192.168.31.80:5555", Slug: slug2, Metadata: performance.DeviceMetadata{Serial: "192.168.31.80:5555", Model: "ZXV10"}},
+		},
+	}
+	writeCompleteFixture(t, filepath.Join(sessionDir, "combined-results.json"), session)
+
+	// Device 1: manual cold start without force-stop checkbox (cleared cache manually -> am start -W reported LaunchState: COLD).
+	dir1 := filepath.Join(app.cfg.OutputDir, "perf", "launch-1")
+	writeCompleteFixture(t, filepath.Join(dir1, "metadata.json"), perfetto.LaunchResult{
+		Success: true, Serial: "192.168.31.124:5555", PackageName: "com.example.app", Component: "com.example.app/.Main",
+		ForceStopBefore: false, StopReason: "manual", ManualDurationMS: 4150, TotalTimeMS: 2600, WaitTimeMS: 3100,
+		RawOutput: "Status: ok\nLaunchState: COLD\nTotalTime: 2600\nWaitTime: 3100\n",
+	})
+	// Device 2: batch cold start without manual timing.
+	dir2 := filepath.Join(app.cfg.OutputDir, "perf", "batch-1")
+	writeCompleteFixture(t, filepath.Join(dir2, "metadata.json"), perfetto.LaunchResult{
+		Success: true, Serial: "192.168.31.80:5555", PackageName: "com.example.app", Component: "com.example.app/.Main",
+		ForceStopBefore: true, ClearDataBefore: true, StopReason: "batch", ManualDurationMS: 0, TotalTimeMS: 2820, WaitTimeMS: 1525,
+	})
+
+	got := app.GenerateCompletePerformanceReport(CompletePerformanceReportRequest{
+		Title:                 "完整报告修复验证",
+		StartupThresholdMS:    5000,
+		StartupResultDirs:     []string{dir1, dir2},
+		PerformanceResultDirs: []string{sessionDir},
+	})
+	if !got.Success {
+		t.Fatalf("export failed: %+v", got)
+	}
+	data, err := os.ReadFile(got.ReportFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	report := string(data)
+	for _, want := range []string{
+		"采集主机系统：Windows 10.0.22631 (amd64)",
+		"ADB 版本：Android Debug Bridge version 1.0.41 (Version 37.0.0)",
+		"| 系统报告平台 / ABI | rk356x / armeabi-v7a | rk356x / armeabi-v7a |",
+		"| 在线 CPU 核心数 | 4 核（0-3） | 4 核（0-3） |",
+		"| 总内存 | 2048.0 MiB | 2048.0 MiB |",
+		"| 采样前可用内存 | 512.0 MiB | 512.0 MiB |",
+		"| Swap 总量 / 空闲 | 1024.0 / 512.0 MiB | 1024.0 / 512.0 MiB |",
+		"device-192-168-31-124-5555/samples.csv",
+		"device-192-168-31-80-5555/samples.csv",
+		"4150.00 ms（达标）",
+		"2820.00 ms（TotalTime，达标）",
+		"| 完整加载平均值 | 2820.00 ms（TotalTime） |",
+		"| 1 | -- | 2820 | 1525 |",
+		"冷启动（实测 LaunchState=COLD）",
+	} {
+		if !strings.Contains(report, want) {
+			t.Errorf("missing %q\n%s", want, report)
+		}
+	}
+}
+

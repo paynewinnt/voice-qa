@@ -2,6 +2,7 @@ package perfetto
 
 import (
 	"bufio"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -14,6 +15,14 @@ import (
 
 	"voice-qa/internal/adb"
 )
+
+const logcatClearTimeout = 5 * time.Second
+
+// StartLogcatOptions 控制 logcat 采集启动方式。
+type StartLogcatOptions struct {
+	// SkipClear 跳过 logcat -c，直接通过 -T 1 增量采集新日志（避免与录屏等并发任务竞争 logd 导致阻塞）。
+	SkipClear bool
+}
 
 type LogcatSession struct {
 	Serial  string
@@ -49,13 +58,42 @@ type LogcatAnalysis struct {
 }
 
 func StartLogcat(serial, resultDir string) (*LogcatSession, error) {
+	return StartLogcatContext(context.Background(), serial, resultDir, StartLogcatOptions{})
+}
+
+func StartLogcatContext(ctx context.Context, serial, resultDir string, opts StartLogcatOptions) (*LogcatSession, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	if err := os.MkdirAll(resultDir, 0755); err != nil {
 		return nil, err
 	}
-	clearCmd := adb.Command("-s", serial, "logcat", "-c")
-	adb.HideWindow(clearCmd)
-	if output, err := clearCmd.CombinedOutput(); err != nil {
-		return nil, fmt.Errorf("清理 logcat 失败: %s %w", strings.TrimSpace(string(output)), err)
+
+	useRecentTail := opts.SkipClear
+	clearWarning := ""
+	if !opts.SkipClear {
+		clearCtx, cancelClear := context.WithTimeout(ctx, logcatClearTimeout)
+		clearCmd := adb.CommandContext(clearCtx, "-s", serial, "logcat", "-c")
+		adb.HideWindow(clearCmd)
+		clearCmd.WaitDelay = 2 * time.Second
+		output, err := clearCmd.CombinedOutput()
+		cancelClear()
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		if err != nil {
+			// 在并发录屏或 logd 繁忙时，logcat -c 可能超时或失败；回退为 -T 1 增量采集，避免阻塞启动测试。
+			useRecentTail = true
+			detail := strings.TrimSpace(string(output))
+			if detail != "" {
+				clearWarning = fmt.Sprintf("logcat -c 跳过并回退为增量采集(-T 1): %s (%v)\n", detail, err)
+			} else {
+				clearWarning = fmt.Sprintf("logcat -c 跳过并回退为增量采集(-T 1): %v\n", err)
+			}
+		}
 	}
 
 	logFile := filepath.Join(resultDir, "logcat.txt")
@@ -69,9 +107,17 @@ func StartLogcat(serial, resultDir string) (*LogcatSession, error) {
 		_ = out.Close()
 		return nil, fmt.Errorf("创建 logcat 错误文件失败: %w", err)
 	}
+	if clearWarning != "" {
+		_, _ = errOut.WriteString(clearWarning)
+	}
 
-	cmd := adb.Command("-s", serial, "logcat", "-v", "time")
+	args := []string{"-s", serial, "logcat", "-v", "time"}
+	if useRecentTail {
+		args = []string{"-s", serial, "logcat", "-v", "time", "-T", "1"}
+	}
+	cmd := adb.Command(args...)
 	adb.HideWindow(cmd)
+	cmd.WaitDelay = 2 * time.Second
 	cmd.Stdout = out
 	cmd.Stderr = errOut
 	if err := cmd.Start(); err != nil {

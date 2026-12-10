@@ -32,28 +32,30 @@ type LaunchResult struct {
 	LaunchAction      string           `json:"launchAction,omitempty"`
 	LaunchCategories  []string         `json:"launchCategories,omitempty"`
 	LaunchDataURI     string           `json:"launchDataUri,omitempty"`
-	LaunchCommand     string           `json:"launchCommand,omitempty"`
-	ForceStopBefore   bool             `json:"forceStopBefore,omitempty"`
-	ThisTimeMS        int              `json:"thisTimeMs"`
-	TotalTimeMS       int              `json:"totalTimeMs"`
-	WaitTimeMS        int              `json:"waitTimeMs"`
-	ManualDurationMS  int64            `json:"manualDurationMs"`
-	RawOutput         string           `json:"rawOutput"`
-	TraceFile         string           `json:"traceFile"`
-	LogcatFile        string           `json:"logcatFile"`
-	ReportFile        string           `json:"reportFile"`
-	TimelineFile      string           `json:"timelineFile"`
-	TraceSizeBytes    int64            `json:"traceSizeBytes"`
-	TraceAnalyzable   bool             `json:"traceAnalyzable"`
-	TraceWarning      string           `json:"traceWarning"`
-	ResultDir         string           `json:"resultDir"`
-	Timestamp         string           `json:"timestamp"`
-	StoppedAt         string           `json:"stoppedAt"`
-	StopReason        string           `json:"stopReason"`
-	CaptureDurationMS int64            `json:"captureDurationMs"`
-	ClearDataBefore   bool             `json:"clearDataBefore"`
-	Capability        CapabilityResult `json:"capability"`
-	LogcatAnalysis    LogcatAnalysis   `json:"logcatAnalysis"`
+	LaunchCommand           string           `json:"launchCommand,omitempty"`
+	ForceStopBefore         bool             `json:"forceStopBefore,omitempty"`
+	LaunchState             string           `json:"launchState,omitempty"`
+	ProcessNotRunningBefore bool             `json:"processNotRunningBefore,omitempty"`
+	ThisTimeMS              int              `json:"thisTimeMs"`
+	TotalTimeMS             int              `json:"totalTimeMs"`
+	WaitTimeMS              int              `json:"waitTimeMs"`
+	ManualDurationMS        int64            `json:"manualDurationMs"`
+	RawOutput               string           `json:"rawOutput"`
+	TraceFile               string           `json:"traceFile"`
+	LogcatFile              string           `json:"logcatFile"`
+	ReportFile              string           `json:"reportFile"`
+	TimelineFile            string           `json:"timelineFile"`
+	TraceSizeBytes          int64            `json:"traceSizeBytes"`
+	TraceAnalyzable         bool             `json:"traceAnalyzable"`
+	TraceWarning            string           `json:"traceWarning"`
+	ResultDir               string           `json:"resultDir"`
+	Timestamp               string           `json:"timestamp"`
+	StoppedAt               string           `json:"stoppedAt"`
+	StopReason              string           `json:"stopReason"`
+	CaptureDurationMS       int64            `json:"captureDurationMs"`
+	ClearDataBefore         bool             `json:"clearDataBefore"`
+	Capability              CapabilityResult `json:"capability"`
+	LogcatAnalysis          LogcatAnalysis   `json:"logcatAnalysis"`
 }
 
 func (r LaunchResult) ValidManualDurationMS() int64 {
@@ -61,6 +63,22 @@ func (r LaunchResult) ValidManualDurationMS() int64 {
 		return r.ManualDurationMS
 	}
 	return 0
+}
+
+// ResolvedLaunchState 返回 am start -W 报告的标准化启动状态（COLD / WARM / HOT），兼容旧 metadata.json。
+func (r LaunchResult) ResolvedLaunchState() string {
+	if state := strings.ToUpper(strings.TrimSpace(r.LaunchState)); state != "" {
+		return state
+	}
+	return ParseAmStartLaunchState(r.RawOutput)
+}
+
+// IsColdLaunch 判定该次启动是否为冷启动：勾选 force-stop / pm clear、启动前无目标进程，或 am start -W 实测为 COLD。
+func (r LaunchResult) IsColdLaunch() bool {
+	if r.ForceStopBefore || r.ClearDataBefore || r.ProcessNotRunningBefore {
+		return true
+	}
+	return r.ResolvedLaunchState() == "COLD"
 }
 
 type CapabilityResult struct {
@@ -390,6 +408,16 @@ func ParseAmStartOutput(output string) (thisTime, totalTime, waitTime int) {
 	totalTime = parseNamedTime(output, "TotalTime")
 	waitTime = parseNamedTime(output, "WaitTime")
 	return thisTime, totalTime, waitTime
+}
+
+// ParseAmStartLaunchState 解析 am start -W 输出中的 LaunchState 字段（如 COLD / WARM / HOT）。
+func ParseAmStartLaunchState(output string) string {
+	re := regexp.MustCompile(`(?im)^\s*LaunchState:\s*([A-Za-z_]+)`)
+	match := re.FindStringSubmatch(output)
+	if len(match) != 2 {
+		return ""
+	}
+	return strings.ToUpper(strings.TrimSpace(match[1]))
 }
 
 func SaveAmStartOutput(resultDir, output string) error {

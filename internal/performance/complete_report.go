@@ -151,14 +151,18 @@ func BuildCompleteReport(input CompleteReport) (string, error) {
 		column := &columns[i]
 		coldGroups := completeColdGroups(input.StartupGroups, column.device.Serial)
 		if len(coldGroups) == 0 {
-			column.issues = append(column.issues, "缺少 force-stop 冷启动记录，完整可操作时间为 N/A")
+			column.issues = append(column.issues, "缺少 force-stop 或实测冷启动记录，完整可操作时间为 N/A")
 		}
 		for _, group := range coldGroups {
-			manual := completeStartupValues(group, "manual")
-			if len(manual) == 0 {
+			primary, source := completeStartupPrimaryValues(group)
+			if len(primary) == 0 {
 				column.issues = append(column.issues, "冷启动缺少有效手动完整加载计时，不能用 TotalTime 替代")
-			} else if metricStats(manual).Mean > input.StartupThresholdMS {
-				column.issues = append(column.issues, fmt.Sprintf("手动完整加载平均值 %.2f ms 超过建议值 %.0f ms", metricStats(manual).Mean, input.StartupThresholdMS))
+			} else if mean := metricStats(primary).Mean; mean > input.StartupThresholdMS {
+				if source == "total" {
+					column.issues = append(column.issues, fmt.Sprintf("冷启动 TotalTime 平均值 %.2f ms 超过建议值 %.0f ms", mean, input.StartupThresholdMS))
+				} else {
+					column.issues = append(column.issues, fmt.Sprintf("手动完整加载平均值 %.2f ms 超过建议值 %.0f ms", mean, input.StartupThresholdMS))
+				}
 			}
 		}
 		for _, group := range input.StartupGroups {
@@ -267,7 +271,18 @@ func completeCoreTable(b *strings.Builder, columns []completeColumn, input Compl
 			if len(groups) == 0 {
 				return "-"
 			}
-			s := metricStats(completeStartupValues(groups[0], "manual"))
+			primary, source := completeStartupPrimaryValues(groups[0])
+			s := metricStats(primary)
+			if source == "total" {
+				if s.Count == 0 {
+					return "-"
+				}
+				status := "达标"
+				if s.Mean > input.StartupThresholdMS {
+					status = "超阈值待复核"
+				}
+				return fmt.Sprintf("%.2f ms（TotalTime，%s）", s.Mean, status)
+			}
 			return completeThreshold(s.Mean, s.Count > 0, input.StartupThresholdMS, " ms", 2)
 		}},
 		{"交互 PSS 平均", limitText(func(t Thresholds) float64 { return t.PSSAverageMB }, " MiB"), func(c completeColumn) string {
@@ -308,30 +323,75 @@ func completeCoreTable(b *strings.Builder, columns []completeColumn, input Compl
 			return fmt.Sprintf("%.3f 次/s；%d 次", l.AudioFocusRequestsPerSecond, l.AudioFocusRequestCount)
 		}},
 	}
-	b.WriteString("| 指标 | 建议阈值/口径 |")
-	for _, c := range columns {
-		fmt.Fprintf(b, " %s |", completeText(c.label))
-	}
-	b.WriteString("\n|---|---|")
-	for range columns {
-		b.WriteString("---|")
-	}
-	b.WriteString("\n")
-	for _, row := range rows {
-		// Criteria are generated from validated numbers, not evidence text.
-		fmt.Fprintf(b, "| %s | %s |", row.name, row.criterion)
-		for _, c := range columns {
-			fmt.Fprintf(b, " %s |", completeText(row.value(c)))
+	for start := 0; start < len(columns); start += completeTableMaxColumns {
+		end := start + completeTableMaxColumns
+		if end > len(columns) {
+			end = len(columns)
+		}
+		chunk := columns[start:end]
+		if len(columns) > completeTableMaxColumns {
+			fmt.Fprintf(b, "> 设备分表（第 %d–%d 列，共 %d 列）\n\n", start+1, end, len(columns))
+		}
+		b.WriteString("| 指标 | 建议阈值/口径 |")
+		for _, c := range chunk {
+			fmt.Fprintf(b, " %s |", completeCellText(c.label))
+		}
+		b.WriteString("\n|---|---|")
+		for range chunk {
+			b.WriteString("---|")
+		}
+		b.WriteString("\n")
+		for _, row := range rows {
+			// Criteria are generated from validated numbers, not evidence text.
+			fmt.Fprintf(b, "| %s | %s |", row.name, row.criterion)
+			for _, c := range chunk {
+				fmt.Fprintf(b, " %s |", completeCellText(row.value(c)))
+			}
+			b.WriteString("\n")
 		}
 		b.WriteString("\n")
 	}
-	b.WriteString("\n内存沿用 1024 换算方式，本报告规范标作 MiB；CPU 100% 约等于占用一个核心，允许出现大于 100% 的数值。\n\n- / N/A 表示未采集或证据不足；超过建议值标为“超阈值待复核”，不自动认定为“可接受”。FATAL 与 am_crash 可能记录同一崩溃，不直接相加，明细见第 9 节。\n\n")
+	b.WriteString("内存沿用 1024 换算方式，本报告规范标作 MiB；CPU 100% 约等于占用一个核心，允许出现大于 100% 的数值。\n\n- / N/A 表示未采集或证据不足；超过建议值标为“超阈值待复核”，不自动认定为“可接受”。FATAL 与 am_crash 可能记录同一崩溃，不直接相加，明细见第 9 节。\n\n")
+}
+
+func isColdLaunchGroup(group StartupReportGroup) bool {
+	if len(group.Runs) == 0 {
+		return false
+	}
+	for _, run := range group.Runs {
+		if !run.IsColdLaunch() {
+			return false
+		}
+	}
+	return true
+}
+
+func isBatchStartupGroup(group StartupReportGroup) bool {
+	for _, run := range group.Runs {
+		if run.StopReason == "batch" {
+			return true
+		}
+	}
+	return false
+}
+
+// completeStartupPrimaryValues 优先返回有效手动完整加载耗时；若为机器批量自动测试（无手动计时），则按 TotalTime 计算。
+func completeStartupPrimaryValues(group StartupReportGroup) ([]float64, string) {
+	if manual := completeStartupValues(group, "manual"); len(manual) > 0 {
+		return manual, "manual"
+	}
+	if isBatchStartupGroup(group) {
+		if total := completeStartupValues(group, "total"); len(total) > 0 {
+			return total, "total"
+		}
+	}
+	return nil, ""
 }
 
 func completeColdGroups(groups []StartupReportGroup, serial string) []StartupReportGroup {
 	var result []StartupReportGroup
 	for _, group := range groups {
-		if len(group.Runs) > 0 && group.Runs[0].Serial == serial && group.Runs[0].ForceStopBefore {
+		if len(group.Runs) > 0 && group.Runs[0].Serial == serial && isColdLaunchGroup(group) {
 			result = append(result, group)
 		}
 	}
@@ -459,7 +519,10 @@ func completeResourceSections(b *strings.Builder, columns []completeColumn) {
 	b.WriteString("帧分位值来自 gfxinfo；不同厂商统计范围可能不同，各原因计数不能直接相加，也不能用总帧数推算真实 FPS。\n\n## 9. 稳定性与 AudioFocus\n\n")
 	completeTable(b, columns, []completeRow{
 		{"开始 / 结束时间", func(c completeColumn) string {
-			return valueOrNA(c.device.StartedAt) + " / " + valueOrNA(c.device.FinishedAt)
+			if strings.TrimSpace(c.device.StartedAt) == "" && strings.TrimSpace(c.device.FinishedAt) == "" {
+				return "N/A / N/A"
+			}
+			return valueOrNA(c.device.StartedAt) + "\n" + valueOrNA(c.device.FinishedAt)
 		}},
 		{"受控窗口时长", func(c completeColumn) string {
 			return completeNumber(c.device.ElapsedSeconds, c.present && c.device.ElapsedSeconds > 0, " s")
@@ -480,7 +543,12 @@ func completeResourceSections(b *strings.Builder, columns []completeColumn) {
 		{"FATAL / am_crash / ANR", completeCrashes},
 		{"AudioFocus 次数 / 频率", completeAudio},
 		{"AudioFocus 首条 / 末条", func(c completeColumn) string {
-			return valueOrNA(c.device.Logcat.AudioFocusFirstLine) + " / " + valueOrNA(c.device.Logcat.AudioFocusLastLine)
+			first := strings.TrimSpace(c.device.Logcat.AudioFocusFirstLine)
+			last := strings.TrimSpace(c.device.Logcat.AudioFocusLastLine)
+			if first == "" && last == "" {
+				return "N/A / N/A"
+			}
+			return "首条：" + valueOrNA(first) + "\n末条：" + valueOrNA(last)
 		}},
 	})
 	b.WriteString("仅表示采集窗口内观察值；没有日志证据时不将零计数视为稳定性通过。AudioFocus 超过 1 次/s 沿用工具风险规则，不是统一行业阈值。停止/恢复/退出焦点专项、角色切换覆盖及语音负载有效性未独立验证。\n\n## 10. 网络与系统辅助指标\n\n")
@@ -531,6 +599,23 @@ func completeStartupValues(group StartupReportGroup, metric string) []float64 {
 	return values
 }
 
+func completeStartupModeLabel(group StartupReportGroup) string {
+	first := group.Runs[0]
+	switch {
+	case first.ForceStopBefore:
+		return "冷启动（force-stop）"
+	case first.ClearDataBefore:
+		return "冷启动（pm clear）"
+	case isColdLaunchGroup(group):
+		if state := first.ResolvedLaunchState(); state == "COLD" {
+			return "冷启动（实测 LaunchState=COLD）"
+		}
+		return "冷启动（启动前进程未运行）"
+	default:
+		return "其他启动（未检测到冷启动）"
+	}
+}
+
 func completeStartupSection(b *strings.Builder, input CompleteReport) {
 	b.WriteString("## 5. 冷启动到完全可操作\n\n")
 	if len(input.StartupGroups) == 0 {
@@ -539,11 +624,15 @@ func completeStartupSection(b *strings.Builder, input CompleteReport) {
 	}
 	for index, group := range input.StartupGroups {
 		first := group.Runs[0]
-		mode := "其他启动（未启用 force-stop）"
-		if first.ForceStopBefore {
-			mode = "冷启动（force-stop）"
+		mode := completeStartupModeLabel(group)
+		extra := ""
+		if state := first.ResolvedLaunchState(); state != "" {
+			extra += fmt.Sprintf("；LaunchState：%s", state)
 		}
-		fmt.Fprintf(b, "### 5.%d %s / %s\n\n设备 %s；组件为 %s；启动前 force-stop：%t；pm clear：%t。\n\n%s\n\n", index+1, completeText(first.Serial), mode, completeText(first.Serial), completeText(valueOrNA(first.Component)), first.ForceStopBefore, first.ClearDataBefore, completeText(group.Label))
+		if first.ProcessNotRunningBefore {
+			extra += "；启动前进程未运行：true"
+		}
+		fmt.Fprintf(b, "### 5.%d %s / %s\n\n设备 %s；组件为 %s；启动前 force-stop：%t；pm clear：%t%s。\n\n%s\n\n", index+1, completeText(first.Serial), mode, completeText(first.Serial), completeText(valueOrNA(first.Component)), first.ForceStopBefore, first.ClearDataBefore, extra, completeText(group.Label))
 		successes := 0
 		for _, run := range group.Runs {
 			if run.Success {
@@ -552,21 +641,30 @@ func completeStartupSection(b *strings.Builder, input CompleteReport) {
 		}
 		fmt.Fprintf(b, "完整加载建议值：<= %g ms。\n\n| 指标 | 结果 |\n|---|---|\n| 成功次数 | %d/%d（%.1f%%） |\n", input.StartupThresholdMS, successes, len(group.Runs), float64(successes)*100/float64(len(group.Runs)))
 		manual := completeStartupValues(group, "manual")
-		s := metricStats(manual)
+		primary, source := completeStartupPrimaryValues(group)
+		s := metricStats(primary)
 		available := s.Count > 0
 		median, std := 0.0, 0.0
 		if available {
-			median = percentile(manual, .5)
-			for _, value := range manual {
+			median = percentile(primary, .5)
+			for _, value := range primary {
 				std += (value - s.Mean) * (value - s.Mean)
 			}
 			std = math.Sqrt(std / float64(s.Count))
 		}
-		fmt.Fprintf(b, "| 完整加载平均值 | %s |\n| 完整加载中位数 | %s |\n| 完整加载 P90 | %s |\n", completeNumber(s.Mean, available, " ms"), completeNumber(median, available, " ms"), completeNumber(s.P90, available, " ms"))
+		unitSuffix := " ms"
+		rangeSuffix := " ms"
+		devSuffix := ""
+		if source == "total" {
+			unitSuffix = " ms（TotalTime）"
+			rangeSuffix = " ms（TotalTime）"
+			devSuffix = "（TotalTime）"
+		}
+		fmt.Fprintf(b, "| 完整加载平均值 | %s |\n| 完整加载中位数 | %s |\n| 完整加载 P90 | %s |\n", completeNumber(s.Mean, available, unitSuffix), completeNumber(median, available, unitSuffix), completeNumber(s.P90, available, unitSuffix))
 		minMax, deviation := "N/A", "N/A"
 		if available {
-			minMax = fmt.Sprintf("%.0f / %.0f ms", s.Min, s.Max)
-			deviation = fmt.Sprintf("%.2f ms / %.1f%%", std, std/s.Mean*100)
+			minMax = fmt.Sprintf("%.0f / %.0f%s", s.Min, s.Max, rangeSuffix)
+			deviation = fmt.Sprintf("%.2f ms / %.1f%%%s", std, std/s.Mean*100, devSuffix)
 		}
 		fmt.Fprintf(b, "| 完整加载最小 / 最大 | %s |\n| 完整加载标准差 / 波动系数 | %s |\n", minMax, deviation)
 		total := metricStats(completeStartupValues(group, "total"))
@@ -581,48 +679,69 @@ func completeStartupSection(b *strings.Builder, input CompleteReport) {
 			}
 			fmt.Fprintf(b, "| %s 平均 / P90 | %s |\n", item.name, value)
 		}
-		fmt.Fprintf(b, "| 有效样本（手动 / TotalTime / WaitTime） | %d / %d / %d |\n", s.Count, total.Count, wait.Count)
+		fmt.Fprintf(b, "| 有效样本（手动 / TotalTime / WaitTime） | %d / %d / %d |\n", len(manual), total.Count, wait.Count)
 		b.WriteString("\n| 轮次 | 完整加载手动计时 | TotalTime | WaitTime |\n|---|---:|---:|---:|\n")
 		for i, run := range group.Runs {
-			fmt.Fprintf(b, "| %d | %s | %s | %s |\n", i+1, completeNumber(float64(run.ValidManualDurationMS()), run.ValidManualDurationMS() > 0, ""), completeNumber(float64(run.TotalTimeMS), run.Success && run.TotalTimeMS > 0, ""), completeNumber(float64(run.WaitTimeMS), run.Success && run.WaitTimeMS > 0, ""))
+			manualCell := "--"
+			if v := run.ValidManualDurationMS(); v > 0 {
+				manualCell = completeNumber(float64(v), true, "")
+			}
+			fmt.Fprintf(b, "| %d | %s | %s | %s |\n", i+1, manualCell, completeNumber(float64(run.TotalTimeMS), run.Success && run.TotalTimeMS > 0, ""), completeNumber(float64(run.WaitTimeMS), run.Success && run.WaitTimeMS > 0, ""))
 		}
 		b.WriteString("\n")
+		if source == "total" {
+			b.WriteString("- 本组为机器批量自动测试（无手动停止计时），完整加载汇总指标按 `TotalTime` 计算，明细表“完整加载手动计时”列显示 `--`。\n")
+		}
 		for i, run := range group.Runs {
-			if !run.Success || run.ValidManualDurationMS() <= 0 {
-				status := "未取得有效手动计时"
-				if !run.Success {
-					status = "失败：" + run.Message
-				}
-				fmt.Fprintf(b, "- 第 %d 轮：%s；开始时间：%s；停止原因：%s。\n", i+1, completeText(status), completeText(valueOrNA(run.Timestamp)), completeText(valueOrNA(run.StopReason)))
+			if !run.Success {
+				fmt.Fprintf(b, "- 第 %d 轮：失败：%s；开始时间：%s；停止原因：%s。\n", i+1, completeText(run.Message), completeText(valueOrNA(run.Timestamp)), completeText(valueOrNA(run.StopReason)))
+			} else if run.ValidManualDurationMS() <= 0 && run.StopReason != "batch" {
+				fmt.Fprintf(b, "- 第 %d 轮：未取得有效手动计时；开始时间：%s；停止原因：%s。\n", i+1, completeText(valueOrNA(run.Timestamp)), completeText(valueOrNA(run.StopReason)))
 			}
 		}
 		b.WriteString("\n")
 	}
-	b.WriteString("上表耗时单位均为 ms。“完整加载手动计时”终点为操作者看到页面完全加载且可继续操作，包含人工判断误差；TotalTime/WaitTime 是首帧相关辅助指标，不替代完整可操作时间。缺少有效手动记录时，不给出完整可操作耗时结论。force-stop 表示记录的启动条件，不单独证明设备守护服务没有提前拉起进程。\n\n")
+	b.WriteString("上表耗时单位均为 ms。“完整加载手动计时”终点为操作者看到页面完全加载且可继续操作，包含人工判断误差；机器批量自动测试无手动计时时，明细表手动列显示 `--`，完整加载汇总指标与核心表按 `TotalTime` 计算并标注。冷启动判定支持勾选 force-stop / pm clear、启动前无目标进程以及 `am start -W` 实测 `LaunchState=COLD`。\n\n")
 }
+
+const (
+	completeTableMaxColumns = 3
+	completeTableWrapWidth  = 24
+	completeTableHexChunk   = 16
+)
 
 func completeTable(b *strings.Builder, columns []completeColumn, rows []completeRow) {
 	completeTableHeading(b, columns, rows, "指标")
 }
 
 func completeTableHeading(b *strings.Builder, columns []completeColumn, rows []completeRow, heading string) {
-	fmt.Fprintf(b, "| %s |", heading)
-	for _, c := range columns {
-		fmt.Fprintf(b, " %s |", completeText(c.label))
-	}
-	b.WriteString("\n|---|")
-	for range columns {
-		b.WriteString("---|")
-	}
-	b.WriteString("\n")
-	for _, row := range rows {
-		fmt.Fprintf(b, "| %s |", completeText(row.name))
-		for _, c := range columns {
-			fmt.Fprintf(b, " %s |", completeText(row.value(c)))
+	for start := 0; start < len(columns); start += completeTableMaxColumns {
+		end := start + completeTableMaxColumns
+		if end > len(columns) {
+			end = len(columns)
+		}
+		chunk := columns[start:end]
+		if len(columns) > completeTableMaxColumns {
+			fmt.Fprintf(b, "> 设备分表（第 %d–%d 列，共 %d 列）\n\n", start+1, end, len(columns))
+		}
+		fmt.Fprintf(b, "| %s |", heading)
+		for _, c := range chunk {
+			fmt.Fprintf(b, " %s |", completeCellText(c.label))
+		}
+		b.WriteString("\n|---|")
+		for range chunk {
+			b.WriteString("---|")
+		}
+		b.WriteString("\n")
+		for _, row := range rows {
+			fmt.Fprintf(b, "| %s |", completeText(row.name))
+			for _, c := range chunk {
+				fmt.Fprintf(b, " %s |", completeCellText(row.value(c)))
+			}
+			b.WriteString("\n")
 		}
 		b.WriteString("\n")
 	}
-	b.WriteString("\n")
 }
 
 func completeNumber(value float64, available bool, unit string) string {
@@ -669,6 +788,105 @@ func completeAudio(c completeColumn) string {
 func completeText(value string) string {
 	r := strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;", "|", "\\|", "\r", " ", "\n", " ", "`", "'", "[", "\\[", "]", "\\]")
 	return r.Replace(value)
+}
+
+// completeCellText 先对单元格内容做安全转义，再对显式换行和超长无空格字符串（如 SHA-256、系统构建指纹、长日志 Token）插入 <br> 折行，确保导出 PDF 不溢出列宽。
+func completeCellText(value string) string {
+	normalized := strings.ReplaceAll(value, "\r\n", "\n")
+	normalized = strings.ReplaceAll(normalized, "\r", "\n")
+	rawLines := strings.Split(normalized, "\n")
+	outLines := make([]string, 0, len(rawLines))
+	for _, rawLine := range rawLines {
+		trimmed := strings.TrimSpace(rawLine)
+		if trimmed == "" {
+			continue
+		}
+		fields := strings.Fields(trimmed)
+		for i, token := range fields {
+			fields[i] = wrapTableToken(token)
+		}
+		outLines = append(outLines, strings.Join(fields, " "))
+	}
+	if len(outLines) == 0 {
+		return ""
+	}
+	return strings.Join(outLines, "<br>")
+}
+
+func isLongHexToken(token string) bool {
+	if len(token) < 32 {
+		return false
+	}
+	for i := 0; i < len(token); i++ {
+		c := token[i]
+		if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')) {
+			return false
+		}
+	}
+	return true
+}
+
+func wrapTableToken(token string) string {
+	if isLongHexToken(token) {
+		var parts []string
+		for i := 0; i < len(token); i += completeTableHexChunk {
+			end := i + completeTableHexChunk
+			if end > len(token) {
+				end = len(token)
+			}
+			parts = append(parts, completeText(token[i:end]))
+		}
+		return strings.Join(parts, "<br>")
+	}
+	runes := []rune(token)
+	if len(runes) <= completeTableWrapWidth {
+		return completeText(token)
+	}
+	// 仅对包含连续长 ASCII 片段（如系统构建指纹、类名/参数、时间戳）或超长标识的 Token 折行，避免拆散常规中文短语。
+	if !hasLongASCIIBreakCandidate(runes) {
+		return completeText(token)
+	}
+	var parts []string
+	start := 0
+	for start < len(runes) {
+		remain := len(runes) - start
+		if remain <= completeTableWrapWidth {
+			parts = append(parts, completeText(string(runes[start:])))
+			break
+		}
+		cut := start + completeTableWrapWidth
+		best := -1
+		for i := cut; i >= start+completeTableWrapWidth/2; i-- {
+			switch runes[i-1] {
+			case '/', ':', '=', '@', ',', ';', '-', '_', '.', '（':
+				best = i
+			}
+			if best != -1 {
+				break
+			}
+		}
+		if best != -1 {
+			cut = best
+		}
+		parts = append(parts, completeText(string(runes[start:cut])))
+		start = cut
+	}
+	return strings.Join(parts, "<br>")
+}
+
+func hasLongASCIIBreakCandidate(runes []rune) bool {
+	asciiRun := 0
+	for _, r := range runes {
+		if r < 128 {
+			asciiRun++
+			if asciiRun >= 20 {
+				return true
+			}
+		} else {
+			asciiRun = 0
+		}
+	}
+	return false
 }
 
 func completeLink(root, path string) string {

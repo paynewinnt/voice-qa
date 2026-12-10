@@ -702,3 +702,145 @@ test('logcat viewer handles 100k-line queries via backend cached filtering and f
     assert.equal(saveCachedCalls[0].excludeKeyword, 'OpusConverter');
     assert.match(app.element('devLogStatus').textContent, /logcat-full\.txt/);
 });
+
+test('startup records support deleting a single record and syncing stats and report selection', () => {
+    const app = loadApp();
+    const alerts = [];
+    app.context.alert = message => alerts.push(String(message));
+    app.element('perfStatsTotal').checked = true;
+    app.element('perfStatsManual').checked = true;
+    app.run(`perfRecords = [
+        {serial:'dev-1', packageName:'com.example.app', component:'com.example.app/.Main', resultDir:'/run-1', success:true, stopReason:'manual', totalTimeMs:1800, manualDurationMs:2400},
+        {serial:'dev-1', packageName:'com.example.app', component:'com.example.app/.Main', resultDir:'/run-2', success:true, stopReason:'manual', totalTimeMs:1900, manualDurationMs:2500},
+        {serial:'dev-1', packageName:'com.example.app', component:'com.example.app/.Main', resultDir:'/run-bad', success:true, stopReason:'manual', totalTimeMs:2100, manualDurationMs:9999}
+    ].map(perfRecordFromRun);
+    perfLastResultDir = '/run-bad';
+    document.getElementById('perfOpenResultBtn').disabled = false;
+    perfRenderRecords();
+    perfCalcStats();`);
+
+    const initialHtml = app.element('perfRecordsBody').innerHTML;
+    assert.match(initialHtml, /perfDeleteRecord\(0\)/);
+    assert.match(initialHtml, /perfDeleteRecord\(2\)/);
+    assert.equal(app.element('perfStatsArea').style.display, 'block');
+    assert.match(app.element('perfCompleteSelection').textContent, /已选启动记录 3 条/);
+
+    // Deleting while running or generating a report is blocked.
+    app.run('perfTimerRunning = true; perfDeleteRecord(2); perfTimerRunning = false;');
+    assert.equal(app.run('perfRecords.length'), 3);
+    app.run('perfCompleteBusy = true; perfDeleteRecord(2); perfCompleteBusy = false;');
+    assert.equal(app.run('perfRecords.length'), 3);
+    assert.equal(alerts.length, 2);
+    assert.match(alerts[0], /请先停止后再删除记录/);
+    // Out-of-range index is ignored safely.
+    app.run('perfDeleteRecord(-1); perfDeleteRecord(99);');
+    assert.equal(app.run('perfRecords.length'), 3);
+
+    // Delete the outlier record (#3, index 2): stats hide, fallback resultDir updates, selection count updates.
+    app.run('perfDeleteRecord(2);');
+    assert.equal(app.run('perfRecords.length'), 2);
+    assert.deepEqual(JSON.parse(app.run('JSON.stringify(perfReportResultDirs())')), ['/run-1', '/run-2']);
+    assert.equal(app.run('perfLastResultDir'), '/run-2');
+    assert.equal(app.element('perfOpenResultBtn').disabled, false);
+    assert.equal(app.element('perfStatsArea').style.display, 'none');
+    assert.match(app.element('perfCompleteSelection').textContent, /已选启动记录 2 条/);
+
+    // Recalculated average excludes the deleted outlier (mean of 2400 and 2500 = 2450.00).
+    app.run('perfCalcStats();');
+    assert.match(app.element('perfStatsText').innerHTML, /有效 2 条，平均 <b>2450\.00<\/b> ms/);
+
+    // Delete remaining records: table resets to empty colspan=10 and disables report & result buttons.
+    app.run('perfDeleteRecord(0); perfDeleteRecord(0);');
+    assert.equal(app.run('perfRecords.length'), 0);
+    assert.match(app.element('perfRecordsBody').innerHTML, /colspan="10"/);
+    assert.equal(app.element('perfAggregateReportBtn').disabled, true);
+    assert.equal(app.element('perfOpenResultBtn').disabled, true);
+    assert.equal(app.run('perfLastResultDir'), '');
+});
+
+test('ADB command execution streams live output and supports stopping long-running commands', async () => {
+    const app = loadApp();
+    let finishCommand;
+    let cancelCalls = 0;
+    app.window.go.main.App.RunAdbCommand = () => new Promise(resolve => { finishCommand = resolve; });
+    app.window.go.main.App.CancelAdbCommand = async () => { cancelCalls++; return true; };
+
+    app.run('initEventListeners();');
+    app.element('devCommandDevice').value = '192.168.31.80:5555';
+    app.element('devCommandInput').value = 'adb shell "ping ark.imruler.com"';
+
+    const pending = app.run('devRunCommand()');
+    assert.equal(app.element('devRunCommandBtn').disabled, true);
+    assert.equal(app.element('devCancelCommandBtn').disabled, false);
+    assert.equal(app.element('devCancelCommandBtn').style.display, 'inline-flex');
+
+    // Live streamed output lines appear before command exits.
+    app.events.get('dev-command-output')({ line: '64 bytes from ark.imruler.com: icmp_seq=1 ttl=52 time=18.2 ms', level: 'normal' });
+
+    // Clicking stop invokes CancelAdbCommand and updates button text.
+    await app.run('devCancelCommand()');
+    assert.equal(cancelCalls, 1);
+    assert.equal(app.element('devCancelCommandBtn').disabled, true);
+    assert.equal(app.element('devCancelCommandBtn').textContent, '正在停止...');
+
+    finishCommand({ success: false, canceled: true, streamed: true, message: '命令已手动停止', command: 'adb -s 192.168.31.80:5555 shell ping ark.imruler.com', output: '64 bytes' });
+    await pending;
+    assert.equal(app.element('devRunCommandBtn').disabled, false);
+    assert.equal(app.element('devCancelCommandBtn').style.display, 'none');
+    assert.equal(app.element('devCommandStatus').textContent, '命令已手动停止');
+});
+
+test('batch startup test shows stop button, streams live rounds without duplicates, and cancels cleanly', async () => {
+    const app = loadApp();
+    let finishBatch;
+    let cancelCalls = 0;
+    app.window.go.main.App.PerfRunLaunchBatch = () => new Promise(resolve => { finishBatch = resolve; });
+    app.window.go.main.App.CancelPerfLaunchBatch = async () => { cancelCalls++; return true; };
+
+    app.run('initEventListeners();');
+    app.element('perfDeviceSelect').value = '192.168.31.76:5555';
+    app.element('perfComponent').value = 'com.zjdx.neuralnexus/.SplashActivity';
+    app.element('perfBatchCount').value = '5';
+    app.element('perfBatchInterval').value = '3';
+    app.element('perfBatchPostCapture').value = '5';
+    app.element('perfBatchForceStop').checked = true;
+    app.element('perfBatchClearData').checked = true;
+    app.element('perfStatsTotal').checked = true;
+
+    const pending = app.run('perfRunBatch()');
+    assert.equal(app.run('perfBatchRunning'), true);
+    assert.equal(app.element('perfBatchBtn').disabled, false);
+    assert.equal(app.element('perfBatchBtn').textContent, '停止批量测试');
+
+    const round1 = {
+        success: true, serial: '192.168.31.76:5555', packageName: 'com.zjdx.neuralnexus',
+        component: 'com.zjdx.neuralnexus/.SplashActivity', forceStopBefore: true, clearDataBefore: true,
+        stopReason: 'batch', totalTimeMs: 2104, waitTimeMs: 2110, resultDir: '/output/perf/batch-1/run-01'
+    };
+    app.events.get('perf-batch-progress')({ stage: 'round_start', round: 1, total: 5, message: '第 1/5 轮' });
+    assert.match(app.element('perfStatusText').textContent, /第 1\/5 轮/);
+    app.events.get('perf-batch-progress')({ stage: 'round_done', round: 1, total: 5, run: round1 });
+    assert.equal(app.run('perfRecords.length'), 1);
+
+    // Second click cancels batch test.
+    await app.run('perfRunBatch()');
+    assert.equal(cancelCalls, 1);
+    assert.equal(app.element('perfBatchBtn').disabled, true);
+    assert.equal(app.element('perfBatchBtn').textContent, '正在停止...');
+
+    finishBatch({
+        success: false, canceled: true, count: 5, successes: 1,
+        message: '批量启动测试已停止（已完成 1/5 轮，成功 1 轮）',
+        resultDir: '/output/perf/batch-1',
+        runs: [round1]
+    });
+    await pending;
+    // Deduplication prevents round1 from being pushed twice.
+    assert.equal(app.run('perfRecords.length'), 1);
+    assert.equal(app.run('perfBatchRunning'), false);
+    assert.equal(app.element('perfBatchBtn').disabled, false);
+    assert.equal(app.element('perfBatchBtn').textContent, '批量启动测试');
+    assert.match(app.element('perfStatusText').textContent, /已停止/);
+});
+
+

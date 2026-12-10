@@ -18,12 +18,19 @@ func perfRecordGroupKey(run perfetto.LaunchResult) string {
 	categories := append([]string{}, run.LaunchCategories...)
 	sort.Strings(categories)
 	key, _ := json.Marshal([]any{run.Serial, run.PackageName, componentIdentity(run.Component, run.PackageName),
-		run.LaunchAction, categories, run.LaunchDataURI, run.ForceStopBefore, run.ClearDataBefore})
+		run.LaunchAction, categories, run.LaunchDataURI, run.ForceStopBefore, run.ClearDataBefore, run.IsColdLaunch()})
 	return string(key)
 }
 
 func perfRecordGroupLabel(run perfetto.LaunchResult) string {
-	return fmt.Sprintf("%s | %s | force-stop=%t, pm clear=%t", run.Serial, perfRunLaunchCommand(run), run.ForceStopBefore, run.ClearDataBefore)
+	base := fmt.Sprintf("%s | %s | force-stop=%t, pm clear=%t", run.Serial, perfRunLaunchCommand(run), run.ForceStopBefore, run.ClearDataBefore)
+	if !run.ForceStopBefore && !run.ClearDataBefore && run.IsColdLaunch() {
+		if state := run.ResolvedLaunchState(); state != "" {
+			return fmt.Sprintf("%s, LaunchState=%s", base, state)
+		}
+		return base + ", 启动前进程未运行"
+	}
+	return base
 }
 
 func groupPerfRecords(runs []perfetto.LaunchResult) []perfRecordGroup {
